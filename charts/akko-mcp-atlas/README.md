@@ -73,7 +73,7 @@ kubectl rollout status deployment/mcp-atlas-akko-mcp-atlas
 
 ### `impersonation`: the server's Kerberos account and `doAs`
 
-Atlas honours `doAs` for a proxy user (`atlas.proxyusers` in `atlas-application.properties`)
+Atlas honours `doAs` for a proxy user (`atlas.proxyuser.<name>.*` in `atlas-application.properties`)
 that authenticates with Kerberos. The keytab and the realm's `krb5.conf` come from a Secret and a
 ConfigMap:
 
