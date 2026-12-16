@@ -113,6 +113,11 @@ class AtlasSettings:
         """Return the password or the Knox token, read again when its file was rotated."""
         return self._secret.value() if isinstance(self._secret, FileSecret) else self._secret
 
+    def secret_stamp(self) -> str:
+        """A value that changes when the secret's file changes, never the secret; empty for a
+        secret given in the environment, which cannot change while the server runs."""
+        return self._secret.stamp() if isinstance(self._secret, FileSecret) else ""
+
     def account(self) -> str:
         """The server's own Atlas account, as the audit names it: the user, the principal,
         ``knox-token`` for a Knox token, empty in the ``jwt`` mode."""
