@@ -45,11 +45,19 @@ spec:
         {{- toYaml $np.egress.dns.to | nindent 8 }}
       ports:
         {{- toYaml $np.egress.dns.ports | nindent 8 }}
-    # Atlas, or the Knox gateway in front of it.
+    # Atlas, or the Knox gateway in front of it (or atlas.proxy): networkPolicy.egress.atlas.ports,
+    # else the ports of atlas.urls (443 or 80 when an address names none).
     - to:
         {{- toYaml $np.egress.atlas.to | nindent 8 }}
       ports:
+        {{- if $np.egress.atlas.ports }}
         {{- toYaml $np.egress.atlas.ports | nindent 8 }}
+        {{- else }}
+        {{- range (include "mcp-atlas.atlasEgressPorts" . | fromJsonArray) }}
+        - port: {{ int . }}
+          protocol: TCP
+        {{- end }}
+        {{- end }}
     {{- if $np.egress.identityProvider.to }}
     # The identity provider: the JWKS and the token endpoint.
     - to:

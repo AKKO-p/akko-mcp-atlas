@@ -166,7 +166,7 @@ Règles communes :
 - ruff (E, F, I, W, D pour le paquet), mypy, pip-audit, licences sans GPL ni AGPL.
 - Verrous pip-compile avec empreintes.
 - Images Docker et UBI 9 : racine en lecture seule, utilisateur non root (uid 10001 pour l'image Debian, 1001 pour UBI 9, compatible avec l'uid arbitraire d'OpenShift).
-- Chart Helm, CI GitHub Actions, release signée (cosign, SBOM, provenance), intégration Keycloak + Atlas en CI.
+- Chart Helm, CI GitHub Actions, release signée (cosign, SBOM, provenance), intégration Keycloak + Atlas lancée chaque nuit (`watch.yml`).
 - Documentation EN et FR à parité, vérifiée par test.
 
 ## 4. Seconde phase : l'écriture

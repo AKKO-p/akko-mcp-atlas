@@ -194,7 +194,41 @@ ses valeurs. Quelle que soit la plateforme :
   ([Exploitation](operations.md#plusieurs-instances-et-un-arrêt-propre)) ;
 - ne laissez que l'ingress joindre le port MCP, et que Prometheus et le kubelet joindre le port de
   santé ;
-- sur OpenShift, l'image UBI 9 s'exécute sous un uid arbitraire du groupe 0.
+- sur OpenShift, l'image UBI 9 s'exécute sous un uid arbitraire du groupe 0 ; l'utilisateur de
+  l'image Debian est numérique (10001), si bien que `runAsNonRoot` tient sans `runAsUser`.
+
+### Mémoire
+
+Un pod a besoin d'environ 150 Mio, plus, au pic, `ATLAS_MAX_CONCURRENT_REQUESTS` réponses de
+`ATLAS_MAX_RESPONSE_BYTES` tenues à la fois, chacune environ 6 fois sa taille une fois analysée en
+JSON :
+
+    mémoire ≈ 150 Mio + ATLAS_MAX_CONCURRENT_REQUESTS × ATLAS_MAX_RESPONSE_BYTES × 6
+            ≈ 150 Mio + 16 × 4 Mio × 6 ≈ 550 Mio avec les valeurs par défaut
+
+La limite par défaut du chart est 1Gi (demande 256Mi) ; ses valeurs de production demandent
+576Mi, pour qu'un nœud ne manque jamais de mémoire au pic, et font tourner deux à six répliques
+derrière un budget de perturbation. Relevez la limite avec l'un ou l'autre réglage. Avec
+`networkPolicy.enabled`, la sortie vers Atlas prend ses ports dans `atlas.urls` (443 ou 80
+quand une adresse n'en nomme pas) ; voir le README du chart.
+
+## Première version
+
+Ce qu'une première version demande une fois, hors du dépôt :
+
+- **Les paquets GHCR sont privés à leur premier envoi.** Après la première version, ouvrez les
+  paquets du propriétaire du dépôt et rendez publics l'image (`akko-mcp-atlas`) et le chart
+  (`charts/akko-mcp-atlas`), sans quoi personne ne peut les tirer sans jeton.
+- **Docker Hub.** L'image par défaut du chart est `akkoai/akko-mcp-atlas` sur Docker Hub. La
+  publication ne l'y pousse que si la variable de dépôt `DOCKERHUB_USERNAME` et le secret
+  `DOCKERHUB_TOKEN` sont définis ; sans eux l'image va sur GHCR seulement, et l'image par défaut
+  du chart n'existe pas (réglez alors `image.repository` sur l'image GHCR).
+- **PyPI.** Ajoutez un éditeur de confiance (trusted publisher) pour le projet sur pypi.org (ce
+  dépôt, `release.yml`, environnement `pypi`) et définissez la variable de dépôt
+  `PYPI_TRUSTED_PUBLISHING=true` ; d'ici là la publication n'envoie rien sur PyPI. Le workflow
+  `registry`, qui inscrit la version dans le registre MCP, a besoin de la version sur PyPI.
+- **OpenSSF Scorecard.** Ses résultats ne sont publiés que pour un dépôt public ; sur un dépôt
+  privé le workflow Scorecard échoue à l'étape de publication.
 
 ## Essayer en local
 

@@ -261,7 +261,9 @@ def build_server(
             f"the server for {config.identity_mode}"
         )
     if config.identity_mode == JWT and exchange is None:
-        exchange = TokenExchange(config)
+        exchange = TokenExchange(
+            config, observe=metrics.token_exchanged if metrics is not None else None
+        )
     if exchange is not None:
         exchange.describe()  # a setting the exchange cannot work with refuses to start
     instructions = instructions_for(config, settings)
@@ -274,7 +276,8 @@ def build_server(
     if gate is None:
         gate = CallGate.from_config(config, metrics)
     observe = metrics.atlas_request if metrics is not None else None
-    client = AtlasClient(settings, transport=transport, observe=observe)
+    failover = metrics.failed_over if metrics is not None else None
+    client = AtlasClient(settings, transport=transport, observe=observe, failover=failover)
     identity = CallIdentity(settings, exchange)
     if audit is not None:
         for ext in exts:

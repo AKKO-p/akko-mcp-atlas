@@ -72,10 +72,27 @@ jobs:
           refuse "auth.resourceUrl has the path" --set auth.resourceUrl=https://mcp.example.internal/other
           refuse "connectTimeoutSeconds" --set atlas.connectTimeoutSeconds=20
           refuse "networkPolicy.egress.atlas.to" --set networkPolicy.enabled=true
+          np=(--set networkPolicy.enabled=true --set 'networkPolicy.egress.atlas.to[0].ipBlock.cidr=192.0.2.20/32'
+              --set 'networkPolicy.egress.identityProvider.to[0].ipBlock.cidr=192.0.2.10/32')
+          refuse "does not let through port 21443" "${np[@]}" --set 'networkPolicy.egress.atlas.ports[0].port=8443'
+          refuse "only loopback addresses" "${np[@]}" --set 'atlas.urls[0]=http://localhost:21000'
       - name: http to localhost (a sidecar) renders in every mode
         run: |
           helm template mcp "$CHART" -f "$CHART/ci/default-values.yaml" \
             --set 'atlas.urls[0]=http://localhost:21000' | grep -q 'ATLAS_URL: "http://localhost:21000"'
+      - name: the NetworkPolicy opens the ports of atlas.urls to Atlas
+        # Knox on 8443 (service-values), Atlas on 21443 (impersonation-values), 443 when an https
+        # address names no port.
+        run: |
+          atlas_ports() {
+            helm template mcp "$CHART" "$@" --show-only templates/networkpolicy.yaml \
+              | awk '/# Atlas, or the Knox gateway/ {f = 1} f && /^    - / && n++ {exit} f' \
+              | grep -o 'port: [0-9]*' | sort -u | xargs
+          }
+          test "$(atlas_ports -f "$CHART/ci/service-values.yaml")" = "port: 8443"
+          test "$(atlas_ports -f "$CHART/ci/impersonation-values.yaml")" = "port: 21443"
+          test "$(atlas_ports -f "$CHART/ci/service-values.yaml" \
+            --set 'atlas.urls[0]=https://knox.example.internal/gateway/default/atlas')" = "port: 443"
       - name: helm template and kubeconform (Kubernetes 1.27 to 1.36, OpenShift Route, ServiceMonitor)
         run: |
           mkdir -p rendered

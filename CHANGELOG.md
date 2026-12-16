@@ -6,12 +6,38 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `describe_catalog_table` also takes `catalog` and `schema` with a bare table name, and answers
+  the columns of a wide table by pages (`column_offset`, `next_column_offset`).
+- `get_glossary`, `get_term` (assigned entities) and `list_types` answer their long lists by
+  pages (`offset`, `next_offset`).
+- Each argument of a tool has a description in its schema, and each tool's description says
+  what it answers; a failure adds a `hint` where a next step helps, and so does a search that
+  matched nothing or a type list cut without a filter.
+- The audit line counts the requests sent to Atlas for the call (`atlas_requests`), and names
+  the GUID asked for before Atlas is asked, so that a refused read still names its target.
+- Metrics: `mcp_atlas_failovers_total`, `mcp_atlas_token_exchanges_total{result}`,
+  `mcp_atlas_tool_answers_truncated_total{tool,reason}`.
+- `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` is read again when the file is rotated.
+- The type definitions and Atlas's version are kept 5 minutes for each Atlas user.
+- `Registrar.tool` takes `read_only`, `destructive` and `idempotent`, for tools that write.
+
 ### Changed
 
 - `describe_table` is renamed `describe_catalog_table`, so that an agent attached to this server
   and to akko-mcp-trino sees no two tools of one name.
 - A `select` of `search_dsl` counts and pages its rows (`count`, `next_offset`); `list_glossaries`
   answers `count`.
+- `ATLAS_MAX_RESPONSE_BYTES` defaults to 4 MiB (was 16 MiB) and stops at 64 MiB.
+- A request to Atlas sent and not answered in time is not sent again to another address.
+- Kerberos sends its token with the first request: each request is sent once.
+- A DSL query with a `limit` or `offset` clause is refused: the page is given by the arguments.
+- A search lists the first 300 characters of each description.
+- An entity's answer leaves out the relations `meanings` (the same as `terms`) and `ddlQueries`.
+- The lineage keeps the nearest entities first when it is cut.
+- `atlas unreachable` is logged at most once a minute, with the count of the failures between.
+- `AtlasClient.get` requires `credentials`.
 
 ### Fixed
 
@@ -35,6 +61,10 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - `/ready` counts only an answer that serves as proof that Atlas answers: a refused account no
   longer keeps it green.
 - The examples name the Atlas cluster `primary` (Apache Atlas's default).
+- A password or a Knox token over plain `http` through `ATLAS_PROXY` is refused, even to a
+  loopback address.
+- A redirect whose location has its own query keeps the caller's `doAs`.
+- The labels, header classifications and lists of a type definition are bounded.
 
 ## [0.1.0] - 2026-12-16
 

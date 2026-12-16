@@ -159,6 +159,10 @@
         "bytes"
       ]
     },
+    "atlas_requests": {
+      "type": "integer",
+      "minimum": 1
+    },
     "audit_version": {
       "const": 2
     },

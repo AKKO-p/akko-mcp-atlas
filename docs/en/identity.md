@@ -122,8 +122,9 @@ code reads; verify on your target cluster that a request as the server's princip
 and that a `doAs` outside the rule is refused.
 
 The negotiation is SPNEGO, with `pyspnego` (the `kerberos` extra, in the container image). Each
-negotiation reads the keytab into a cache of its own in memory and asks the KDC for a ticket:
-since no session cookie is kept, every request that Atlas challenges is negotiated anew. The
+negotiation reads the keytab into a cache of its own in memory and asks the KDC for a ticket.
+The token goes with the first request, without waiting for Atlas's challenge, so each request is
+sent once; a `401` to a token is a refusal. The
 negotiations run in threads, at most `ATLAS_MAX_CONCURRENT_REQUESTS` at once. A KDC that does not
 answer is told apart from a refusal. Over plain `http` to another host this mode refuses to
 start: anyone on the path could change the `doAs` of a request the server authenticated.
@@ -151,8 +152,8 @@ MCP initialization:
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
 ```
 
-A password or a Knox token is refused over plain `http` to another host; Kerberos over `http`
-starts with a warning. Token verification stays on by default. To run without it, locally, also
+A password or a Knox token is refused over plain `http` to another host, and over plain
+`http` to any host when `ATLAS_PROXY` carries it; Kerberos over `http` starts with a warning. Token verification stays on by default. To run without it, locally, also
 set `MCP_AUTH_ENABLED=false` and `MCP_AUTH_REQUIRED=false`; the warnings then say so.
 
 ## Token verification

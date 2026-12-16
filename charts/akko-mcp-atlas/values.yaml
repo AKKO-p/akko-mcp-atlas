@@ -190,7 +190,7 @@ atlas:
   timeoutSeconds: null           # ATLAS_TIMEOUT_SECONDS (10), one request to Atlas
   connectTimeoutSeconds: null    # ATLAS_CONNECT_TIMEOUT_SECONDS (2), below timeoutSeconds
   maxConcurrentRequests: null    # ATLAS_MAX_CONCURRENT_REQUESTS (16), requests in flight a pod
-  maxResponseBytes: null         # ATLAS_MAX_RESPONSE_BYTES (16777216), one answer, decoded
+  maxResponseBytes: null         # ATLAS_MAX_RESPONSE_BYTES (4194304), one answer, decoded
   # `jwt` only: the exchange of the caller's token for a token issued for Atlas (RFC 8693).
   tokenExchange:
     # The provider's token endpoint, https only (ATLAS_TOKEN_EXCHANGE_URL).
@@ -309,14 +309,17 @@ extraEnvFrom: []
 extraVolumes: []
 extraVolumeMounts: []
 
-# A limit reserves nothing; the requests do.
+# A limit reserves nothing; the requests do. Memory: about 150 MiB for the process, plus, at
+# worst, atlas.maxConcurrentRequests answers of atlas.maxResponseBytes held at once, each about 6
+# times its size once parsed: 16 x 4 MiB x 6 = 384 MiB with the defaults, some 550 MiB in all.
+# The limit of 1Gi leaves room for that peak; raise it with either setting.
 resources:
   requests:
     cpu: 100m
-    memory: 160Mi
+    memory: 256Mi
   limits:
     cpu: "1"
-    memory: 512Mi
+    memory: 1Gi
 
 # /health never touches Atlas, so a slow Atlas cannot get the server restarted.
 livenessProbe:
@@ -469,12 +472,15 @@ networkPolicy:
         - port: 5353
           protocol: TCP
     # The peers of Atlas, or of the Knox gateway in front of it (an ipBlock, or a namespace and
-    # pod selector), and the ports their pods listen on. Required when enabled.
+    # pod selector); with atlas.proxy, the proxy's. Required when enabled.
+    # `ports` empty takes the ports from atlas.urls (or atlas.proxy): the port of each address,
+    # 443 for https and 80 for http when it names none (https://knox.example.internal:8443/...
+    # gives 8443). A list set here must include each of those ports, or the render fails; set it
+    # when a Service or a load balancer in front of Atlas listens on another port than the
+    # address's (a NetworkPolicy matches the pod's port), or for a sidecar (loopback addresses).
     atlas:
       to: []
-      ports:
-        - port: 21443
-          protocol: TCP
+      ports: []
     # The identity provider's peers (JWKS and token endpoint). Required when auth is enabled.
     identityProvider:
       to: []

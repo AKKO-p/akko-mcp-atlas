@@ -52,7 +52,10 @@ DEFAULT_CONNECT_TIMEOUT_SECONDS = 2.0
 DEFAULT_MAX_CONCURRENT_REQUESTS = 16
 MAX_CONCURRENT_REQUESTS = 256
 # The longest body of one answer, once decoded: 16 MiB, and never under 1 MiB.
-DEFAULT_MAX_RESPONSE_BYTES = 16_777_216
+# A body's bytes are held while it is read and parsed (its JSON takes several times more):
+# ATLAS_MAX_CONCURRENT_REQUESTS bodies of this size at most are held at once.
+DEFAULT_MAX_RESPONSE_BYTES = 4_194_304
+MAX_RESPONSE_BYTES = 67_108_864
 MIN_RESPONSE_BYTES = 1_048_576
 
 
@@ -86,7 +89,7 @@ class AtlasSettings:
 
     def warnings(self) -> list[str]:
         """What these settings leave open, said at start and in ``--check``."""
-        if self.auth == KERBEROS and any(_plain(url) for url in self.urls):
+        if self.auth == KERBEROS and any(_plain(url, bool(self.proxy)) for url in self.urls):
             return [
                 "ATLAS_URL has an http address: Kerberos authenticates the account, "
                 "but nothing authenticates Atlas or protects its answers without https"
@@ -143,12 +146,15 @@ def _urls(env: Mapping[str, str]) -> tuple[str, ...]:
     return urls
 
 
-def _plain(url: str) -> bool:
-    """Whether ``url`` is plain http to another host: http to a loopback address (a sidecar,
-    a port forwarded to this host, a local Atlas) never leaves the host."""
+def _plain(url: str, proxied: bool = False) -> bool:
+    """Whether ``url`` is plain http that leaves the host: http to a loopback address (a
+    sidecar, a port forwarded to this host, a local Atlas) does not, unless a proxy
+    (``proxied``) carries it over the network."""
     parts = urlsplit(url)
     if parts.scheme != "http":
         return False
+    if proxied:
+        return True
     host = (parts.hostname or "").lower()
     if host == "localhost":
         return False
@@ -291,6 +297,11 @@ def _account(env: Mapping[str, str]) -> dict:
 
 def _auth(env: Mapping[str, str], mode: str, urls: tuple[str, ...]) -> dict:
     """The authentication of the server's own requests in ``mode``."""
+    proxied = bool(env.get("ATLAS_PROXY", "").strip())
+
+    def plain(url: str) -> bool:
+        return _plain(url, proxied)
+
     if mode == JWT:
         named = _set(env, ("ATLAS_AUTH", *_BASIC_SETTINGS, *_KERBEROS_SETTINGS))
         if named:
@@ -298,7 +309,7 @@ def _auth(env: Mapping[str, str], mode: str, urls: tuple[str, ...]) -> dict:
                 f"ATLAS_IDENTITY_MODE=jwt reads Atlas with the caller's exchanged token and "
                 f"takes no account of its own: unset {', '.join(named)}"
             )
-        if any(_plain(url) for url in urls):
+        if any(plain(url) for url in urls):
             raise ValueError(
                 "ATLAS_IDENTITY_MODE=jwt sends the caller's token with each request: every "
                 "address of ATLAS_URL must be https"
@@ -311,7 +322,7 @@ def _auth(env: Mapping[str, str], mode: str, urls: tuple[str, ...]) -> dict:
                 "Kerberos, which Atlas requires to honour doAs: set ATLAS_AUTH=kerberos, "
                 "ATLAS_PRINCIPAL and ATLAS_KEYTAB"
             )
-        if any(_plain(url) for url in urls):
+        if any(plain(url) for url in urls):
             raise ValueError(
                 "ATLAS_IDENTITY_MODE=impersonation names the caller in each request (doAs): "
                 "every address of ATLAS_URL must be https"
@@ -320,7 +331,7 @@ def _auth(env: Mapping[str, str], mode: str, urls: tuple[str, ...]) -> dict:
     if mode != SERVICE:
         raise ValueError("ATLAS_IDENTITY_MODE must be jwt, impersonation or service")
     auth = _account(env)
-    if auth["auth"] in (BASIC, KNOX) and any(_plain(url) for url in urls):
+    if auth["auth"] in (BASIC, KNOX) and any(plain(url) for url in urls):
         raise ValueError(
             "ATLAS_PASSWORD or ATLAS_KNOX_TOKEN (or its file) is set but an address of "
             "ATLAS_URL is not https"
@@ -358,7 +369,11 @@ def read_settings(env: Mapping[str, str]) -> AtlasSettings:
             MAX_CONCURRENT_REQUESTS,
         ),
         max_response_bytes=_integer(
-            env, "ATLAS_MAX_RESPONSE_BYTES", DEFAULT_MAX_RESPONSE_BYTES, MIN_RESPONSE_BYTES, 2**31
+            env,
+            "ATLAS_MAX_RESPONSE_BYTES",
+            DEFAULT_MAX_RESPONSE_BYTES,
+            MIN_RESPONSE_BYTES,
+            MAX_RESPONSE_BYTES,
         ),
         verify=_verify(env),
         proxy=_proxy(env),

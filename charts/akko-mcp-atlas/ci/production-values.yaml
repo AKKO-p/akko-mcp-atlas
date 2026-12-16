@@ -21,13 +21,15 @@ autoscaling:
   minReplicas: 2
   maxReplicas: 6
   targetCPUUtilizationPercentage: 70
+# Memory: ~150 MiB + maxConcurrentRequests (16) x maxResponseBytes (4 MiB) x ~6 once parsed, some
+# 550 MiB at the peak; the request covers it, so that a node never runs short under load.
 resources:
   requests:
     cpu: 250m
-    memory: 256Mi
+    memory: 576Mi
   limits:
     cpu: "1"
-    memory: 512Mi
+    memory: 1Gi
 podDisruptionBudget:
   enabled: true
   maxUnavailable: 1

@@ -1,8 +1,9 @@
 """Kerberos (SPNEGO) for Atlas, from a keytab, with ``pyspnego`` (the ``kerberos`` extra).
 
-The client answers a ``401`` that carries ``WWW-Authenticate: Negotiate`` with an
-``Authorization: Negotiate`` token. The client closes that ``401`` without reading its body
-(``challenged``), then sends the request again with the token (``answer``). Each negotiation
+The server's client sends each request with an ``Authorization: Negotiate`` token from the
+start (``answer``): Atlas would answer a request without one with a ``401`` challenge, a
+round trip for nothing. ``auth_flow`` (a synchronous httpx client) answers a ``401`` that
+carries ``WWW-Authenticate: Negotiate`` instead, as ``curl --negotiate`` does. Each negotiation
 builds a new security context from ``spnego.KerberosKeytab``: ``pyspnego`` gets a new ticket
 from the keytab and keeps it in a cache of its own in memory (``MEMORY:``), so an expired
 ticket is never used and no process of its own renews one; each negotiation is thus one

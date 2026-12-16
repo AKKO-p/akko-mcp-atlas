@@ -18,6 +18,7 @@ import inspect
 import json
 import time
 import uuid
+from collections.abc import Mapping
 from typing import Any, Callable, Optional
 
 from mcp.types import ToolAnnotations
@@ -61,10 +62,14 @@ def dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
-def error_answer(exc: BaseException) -> str:
-    """The answer of a tool that failed on ``exc``, its code noted for the audit."""
+def error_answer(exc: BaseException, hints: Optional[Mapping[str, str]] = None) -> str:
+    """The answer of a tool that failed on ``exc``, its code noted for the audit; ``hints``
+    gives, by kind, the next step an agent may take (``hint``)."""
     note(error=error_code(exc))
-    return dumps(explain_error(exc))
+    out = explain_error(exc)
+    if hints and out["kind"] in hints:
+        out["hint"] = hints[out["kind"]]
+    return dumps(out)
 
 
 def _error_of(out: Any) -> Optional[str]:
@@ -356,16 +361,25 @@ class Registrar:
         self.identity_mode = identity_mode
         self.names: list[str] = []
 
-    def tool(self, title: str) -> Callable[[Callable], Callable]:
-        """Decorator: register a read-only audited tool with its MCP annotations. Its
-        description is its docstring, with `UNTRUSTED_NOTE`; its answer is JSON text sent
-        once, without an output schema."""
+    def tool(
+        self,
+        title: str,
+        *,
+        read_only: bool = True,
+        destructive: bool = False,
+        idempotent: bool = True,
+    ) -> Callable[[Callable], Callable]:
+        """Decorator: register an audited tool with its MCP annotations, read-only unless
+        it says otherwise (a tool that writes says whether it destroys and whether calling
+        it again changes nothing more). Its description is its docstring, with
+        `UNTRUSTED_NOTE`; its answer is JSON text sent once, without an output schema."""
         register = self.mcp.tool(
             annotations=ToolAnnotations(
                 title=title,
-                read_only_hint=True,
-                destructive_hint=False,
-                idempotent_hint=True,
+                read_only_hint=read_only,
+                # A tool that only reads destroys nothing, whatever it is told.
+                destructive_hint=destructive and not read_only,
+                idempotent_hint=idempotent,
                 open_world_hint=False,
             ),
             structured_output=False,

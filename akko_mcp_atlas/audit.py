@@ -362,6 +362,7 @@ CORE_FIELDS = frozenset(
         "rows",
         "truncated",
         "truncated_reason",
+        "atlas_requests",
         "audit_version",
         "instance",
         "seq",
@@ -432,6 +433,7 @@ class AuditEvent:
     rows: Optional[int] = None
     truncated: bool = False
     truncated_reason: str = ""
+    atlas_requests: int = 0
 
     @staticmethod
     def of_call(call: Optional["ToolCall"], principal: Any) -> dict[str, Any]:
@@ -448,6 +450,7 @@ class AuditEvent:
                 rows=call.rows,
                 truncated=call.truncated,
                 truncated_reason=call.truncated_reason,
+                atlas_requests=call.atlas_requests,
             )
         return fields
 
@@ -486,6 +489,8 @@ class AuditEvent:
         line.update(rows=self.rows, truncated=self.truncated)
         if self.truncated_reason:
             line["truncated_reason"] = self.truncated_reason
+        if self.atlas_requests:
+            line["atlas_requests"] = self.atlas_requests
         return line
 
     def as_dict(self) -> dict:
@@ -551,6 +556,8 @@ class ToolCall:
     atlas_user: str = ""
     # Why an answer was cut, when it was: "limit" (a bound of the tool) or "bytes" (its size).
     truncated_reason: str = ""
+    # The requests sent to Atlas for the call, redirects and every address tried included.
+    atlas_requests: int = 0
     # What cancels the Atlas requests of the call (a `cancellation.Cancellation`), given by the
     # gate that runs it (`execution.CallGate`); None for a call run outside one.
     cancellation: Any = field(default=None, repr=False, compare=False)

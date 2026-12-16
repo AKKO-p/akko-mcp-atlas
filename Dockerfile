@@ -63,7 +63,9 @@ RUN if [ -n "$BUILD_COMMIT" ]; then \
 # glibc keeps a reserve of memory for each thread: with a thread a tool call, the answers of calls
 # running at once would add up to several times what they weigh. Two reserves cost no speed here.
 ENV MALLOC_ARENA_MAX=2
-USER mcp
+# The image's user, numeric so that runAsNonRoot can check it without a runAsUser: uid 10001,
+# the user mcp created above.
+USER 10001
 EXPOSE 3000 3001
-HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request,os;urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"MCP_HEALTH_PORT\",\"3001\")}/health')"
+HEALTHCHECK --interval=30s --timeout=3s CMD python -I -c "import urllib.request,os;urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"MCP_HEALTH_PORT\",\"3001\")}/health')"
 CMD ["akko-mcp-atlas"]

@@ -32,6 +32,12 @@ _JSON_SCALARS = (str, int, float, bool)
 # relations, its custom attributes, a group of business metadata): an entity type rarely
 # defines more, and each may be up to a list of texts.
 MAX_FIELDS = 200
+# The characters of a description in a list of entities (a search, a lineage): enough to
+# tell them apart; get_entity answers it whole (MCP_TEXT_CHARS).
+SUMMARY_CHARS = 300
+# Relations an entity's answer leaves out: the glossary terms it answers as ``terms``, and
+# the DDL statements Atlas keeps of a table (each a query text, of no use to read it).
+_SKIPPED_RELATIONS = frozenset({"meanings", "ddlQueries"})
 
 
 def _object(value: Any) -> Mapping[str, Any]:
@@ -89,12 +95,13 @@ class Shaper:
 
     # Texts and names.
 
-    def text(self, value: Any, field: str, cut: list[str]) -> str:
-        """A text Atlas holds, cleaned and cut to ``text_chars``; ``field`` is added to
-        ``cut`` when it was cut. Anything but text is empty."""
+    def text(self, value: Any, field: str, cut: list[str], limit: int = 0) -> str:
+        """A text Atlas holds, cleaned and cut to ``text_chars`` (or ``limit``, when it is
+        shorter); ``field`` is added to ``cut`` when it was cut. Anything but text is empty."""
         if not isinstance(value, str):
             return ""
-        cleaned, was_cut = clean_text(value, self.text_chars)
+        chars = min(limit, self.text_chars) if limit else self.text_chars
+        cleaned, was_cut = clean_text(value, chars)
         if was_cut:
             cut.append(field)
         return cleaned
@@ -111,8 +118,8 @@ class Shaper:
         return clean_name(value, QUALIFIED_NAME_CHARS) if isinstance(value, str) else ""
 
     def names(self, values: Any) -> list[str]:
-        """The names of a list, cleaned, the empty ones dropped."""
-        return [n for n in (self.name(v) for v in _items(values)) if n]
+        """The names of a list, cleaned, the empty ones dropped; ``max_relations`` at most."""
+        return [n for n in (self.name(v) for v in _items(values)) if n][: self.max_relations]
 
     def scalar(self, value: Any, field: str, cut: list[str]) -> Any:
         """An attribute's value as an answer keeps it: a text cleaned and cut, a number or a
@@ -167,6 +174,7 @@ class Shaper:
                     attributes.get("userDescription") or attributes.get("description"),
                     "description",
                     cut,
+                    SUMMARY_CHARS,
                 ),
                 "owner": self.name(attributes.get("owner")),
                 "classifications": self.names(header.get("classificationNames")),
@@ -281,6 +289,8 @@ class Shaper:
                 name = self.name(key)
                 if not name or name in _NAMED or name in scalars or name in relations:
                     continue
+                if name in _SKIPPED_RELATIONS:
+                    continue
                 refs = [v for v in _items(value) if _is_reference(v)]
                 if _is_reference(value):
                     relations[name] = self.reference(value)
@@ -370,6 +380,7 @@ class Shaper:
         attributes = _object(column.get("attributes"))
         cut: list[str] = []
         guid = self.name(ref.get("guid"))
+        classifications = _items(column.get("classifications"))
         return compact(
             {
                 "name": self.name(attributes.get("name")) or self.name(ref.get("displayText")),
@@ -385,8 +396,9 @@ class Shaper:
                 "partition_key": True if partition else None,
                 "classifications": [
                     self.classification(_object(c), guid)
-                    for c in _items(column.get("classifications"))[: self.max_relations]
+                    for c in classifications[: self.max_relations]
                 ],
+                "classifications_cut": max(0, len(classifications) - self.max_relations) or None,
                 "terms": [
                     n
                     for n in (

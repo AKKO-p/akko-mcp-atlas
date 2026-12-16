@@ -13,7 +13,7 @@ import httpx
 import pytest
 from mcp.types import CallToolResult
 
-from akko_mcp_atlas.atlas.client import AtlasClient
+from akko_mcp_atlas.atlas.client import AtlasClient, Credentials
 from akko_mcp_atlas.audit import AuditEvent, InMemoryAudit, RefusalEvent, current_call
 from akko_mcp_atlas.auth import Principal
 from akko_mcp_atlas.cancellation import Cancellation
@@ -543,7 +543,7 @@ def test_a_call_whose_client_leaves_has_its_atlas_request_cancelled():
     audit = InMemoryAudit()
 
     async def reads() -> str:
-        await client.get("/admin/version")
+        await client.get("/admin/version", credentials=Credentials())
         return "{}"  # pragma: no cover - cancelled before
 
     tool = audited(audit, reads, budget_seconds=60, gate=CallGate(2))

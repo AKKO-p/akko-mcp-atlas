@@ -30,11 +30,11 @@ tools and their bounds, the audit and the process.
 | `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB` | `kerberos`: the server's principal and the path of its keytab, which must be readable. Needs the `kerberos` extra (`pyspnego`); refused with any `basic` or `knox` setting | none (required with `kerberos`) |
 | `ATLAS_SPN` | `kerberos`: the service principal of Atlas, as `<service>@<host>` (such as `HTTP@atlas.example.com`) | `HTTP@<host of the request>` |
 | `ATLAS_CA_BUNDLE` | the path of a CA bundle (PEM) to verify Atlas's certificate against. There is no setting that turns certificate verification off | the system's trust store |
-| `ATLAS_PROXY` | an `http` or `https` proxy for the requests to Atlas. The environment's `HTTP_PROXY`, `HTTPS_PROXY` and `.netrc` are never read | none |
-| `ATLAS_TIMEOUT_SECONDS` | the most seconds one request to one address may take, above 0. A request also waits no longer than what is left of its call's budget | `10` |
+| `ATLAS_PROXY` | an `http` or `https` proxy for the requests to Atlas. The environment's `HTTP_PROXY`, `HTTPS_PROXY` and `.netrc` are never read. Through a proxy, plain `http` crosses the network even to a loopback address: a password or a Knox token over it is refused | none |
+| `ATLAS_TIMEOUT_SECONDS` | the most seconds one request to one address may take, above 0. A request also waits no longer than what is left of its call's budget. A request sent and not answered in time is not sent again to another address (it may still be running): the call answers `unavailable`, or `time_budget` when the call's budget cut the wait | `10` |
 | `ATLAS_CONNECT_TIMEOUT_SECONDS` | the most seconds a connection to one address may take to open, above 0 and below `ATLAS_TIMEOUT_SECONDS`, so that a silent address gives way to the next one in time | `2` |
 | `ATLAS_MAX_CONCURRENT_REQUESTS` | requests to Atlas in flight in the process, all calls together, from 1 to 256; also the threads of the Kerberos negotiations | `16` |
-| `ATLAS_MAX_RESPONSE_BYTES` | the longest body of one answer of Atlas, once decompressed, from 1048576 to 2147483648. Read as a stream and stopped past the bound: the call answers `too_large` | `16777216` |
+| `ATLAS_MAX_RESPONSE_BYTES` | the longest body of one answer of Atlas, once decompressed, from 1048576 to 67108864. Read as a stream and stopped past the bound: the call answers `too_large`. Each request in flight may hold this much, about 6 times over once parsed | `4194304` |
 | `ATLAS_CLUSTERS` | JSON object mapping each Trino catalog to its Atlas cluster, such as `{"hive": "primary", "iceberg": "primary"}`. Catalogs are folded to lower case; a catalog named twice once folded is a startup error. Used by `describe_catalog_table` and for `trino_names` (see [The tools](tools.md#describe_catalog_table)) | none: no Trino name is resolved |
 | `ATLAS_TABLE_TYPES` | the entity types of a table, comma-separated, in the order `describe_catalog_table` tries them | `hive_table,iceberg_table` |
 
@@ -58,7 +58,7 @@ caller's verified token and asks for a token whose audience is Atlas (Knox).
 |---|---|---|
 | `ATLAS_TOKEN_EXCHANGE_URL` | the identity provider's token endpoint; `https` only, since it carries a client secret | none (required in `jwt`) |
 | `ATLAS_TOKEN_EXCHANGE_CLIENT_ID` | this server's confidential client at the identity provider, sent with Basic authentication | none (required in `jwt`) |
-| `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET`, `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` | its secret, or the path of a file that holds it (read once, at start). `--check` says it is set, never what it is | none (required in `jwt`) |
+| `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET`, `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` | its secret, or the path of a file that holds it, read again when the file is rotated (a mounted secret), the last value kept while it cannot be read. `--check` says it is set, never what it is | none (required in `jwt`) |
 | `ATLAS_TOKEN_EXCHANGE_AUDIENCE` | the audience of the token requested for Atlas, the one Knox accepts. Never an audience this server accepts: an overlap is a startup error | none (required in `jwt`) |
 | `ATLAS_TOKEN_EXCHANGE_SCOPE` | scopes to request with this token, space-separated | none |
 | `ATLAS_TOKEN_EXCHANGE_VERIFY` | TLS verification of the token endpoint: `true`, `false`, or the path of a CA bundle. A value such as `1`, `0`, `yes` or `no` is a startup error; `false` is warned of | `true` |
@@ -185,4 +185,4 @@ An unknown name refuses to start. [Developers](developers.md) says what each may
 |---|---|
 | `OTEL_*` | with `MCP_OTEL=on`, the standard OpenTelemetry variables set the exporter and the sampling |
 | `OTEL_PYTHON_TRACER_PROVIDER` | when it names a provider no installed package provides, the server removes it at start, says so, and emits no span |
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | never read for Atlas, nor for `/ready` (`ATLAS_PROXY` is); the reads of the JWKS and the token exchange go through them, as the usual Python HTTP clients do |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | never read for Atlas, nor for `/ready` (`ATLAS_PROXY` is); the reads of the JWKS and the token exchange go through them, as the usual Python HTTP clients do, so that a corporate proxy reaches the identity provider |

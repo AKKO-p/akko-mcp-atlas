@@ -360,7 +360,7 @@
             "null"
           ],
           "minimum": 1048576,
-          "maximum": 2147483648
+          "maximum": 67108864
         },
         "tokenExchange": {
           "type": "object",

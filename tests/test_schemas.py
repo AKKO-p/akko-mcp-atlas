@@ -64,7 +64,13 @@ def test_the_schemas_name_the_arguments_and_their_types(listed):
     lineage = listed["get_lineage"].input_schema
     assert lineage["required"] == ["guid"]
     assert lineage["properties"]["direction"]["enum"] == ["INPUT", "OUTPUT", "BOTH"]
-    assert lineage["properties"]["depth"] == {"default": 0, "title": "Depth", "type": "integer"}
+    assert lineage["properties"]["depth"] == {
+        "default": 0,
+        "title": "Depth",
+        "type": "integer",
+        "minimum": 0,
+        "description": "the hops at most; 0: the server's default",
+    }
     types = listed["list_types"].input_schema["properties"]["category"]
     assert types["enum"][0] == "entity" and len(types["enum"]) == 6
     assert listed["search_entities"].input_schema.get("required") is None

@@ -268,15 +268,15 @@ def test_the_keytab_path_is_never_printed(monkeypatch, caplog):
 
 
 def test_a_negotiate_challenge_is_answered_from_the_keytab(monkeypatch):
-    """The challenge is answered once with a token of a new context from the keytab, for
-    HTTP@<host of the request>, or the service ATLAS_SPN names."""
+    """The request carries a token of a new context from the keytab from its first send (no
+    401 round trip), for HTTP@<host of the request>, or the service ATLAS_SPN names."""
     fake = install(monkeypatch)
     handler = negotiating(FakeAtlas())
 
     (found,) = calls(build(handler))
 
     assert isinstance(found, list)
-    assert handler.auths == ["", token(1)]
+    assert handler.auths == [token(1)]
     (context,) = fake.contexts
     assert context == {
         "username": ("keytab", PRINCIPAL, KEYTAB),
@@ -300,8 +300,8 @@ def test_impersonation_sends_doas_with_the_challenge_and_its_answer(monkeypatch)
     client = build(handler, ATLAS_IDENTITY_MODE="impersonation")
     (found,) = calls(client, credentials=Credentials(user="bob", do_as="bob"))
     assert isinstance(found, list)
-    assert [r.url.params.get_list("doAs") for r in handler.seen] == [["bob"], ["bob"]]
-    assert handler.auths == ["", token(1)]
+    assert [r.url.params.get_list("doAs") for r in handler.seen] == [["bob"]]
+    assert handler.auths == [token(1)]
 
 
 def test_each_negotiation_builds_a_new_context(monkeypatch):
@@ -324,7 +324,8 @@ def test_a_session_cookie_is_never_kept(monkeypatch):
 
 
 def test_a_passive_redirect_negotiates_again_with_the_active_server(monkeypatch):
-    """A redirect to another address is a new request: negotiated for its own host."""
+    """A redirect to another address is a new request: negotiated for its own host, as the
+    first one was for its own."""
     fake = install(monkeypatch)
     active = negotiating(FakeAtlas())
 
@@ -336,7 +337,7 @@ def test_a_passive_redirect_negotiates_again_with_the_active_server(monkeypatch)
 
     (found,) = calls(build(passive_then_active, ATLAS_URL=f"{ATLAS},{OTHER}"))
     assert isinstance(found, list)
-    assert [c["hostname"] for c in fake.contexts] == ["atlas-b"]
+    assert [c["hostname"] for c in fake.contexts] == ["atlas-a", "atlas-b"]
 
 
 def test_a_rejected_token_or_another_challenge_is_refused(monkeypatch):
@@ -351,14 +352,14 @@ def test_a_rejected_token_or_another_challenge_is_refused(monkeypatch):
 
     (error,) = calls(build(rejects))
     assert isinstance(error, AtlasRefused)
-    assert len(seen) == 2 and len(fake.contexts) == 1  # one token sent, never another
+    assert len(seen) == 1 and len(fake.contexts) == 1  # one token sent, never another
 
     def basic_only(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, headers={"www-authenticate": 'Basic realm="atlas"'})
 
     fake = install(monkeypatch)
     (error,) = calls(build(basic_only))
-    assert isinstance(error, AtlasRefused) and fake.contexts == []
+    assert isinstance(error, AtlasRefused) and len(fake.contexts) == 1  # never another
 
 
 def challenge_counting(seen: list[str]):
@@ -391,7 +392,7 @@ def test_a_negotiation_the_kdc_refuses_is_a_refused_account(monkeypatch, caplog,
     (error,) = calls(build(challenge_counting(seen), ATLAS_URL=f"{ATLAS},{OTHER}"))
 
     assert isinstance(error, AtlasRefused)
-    assert seen == ["atlas-a"]
+    assert seen == []  # the token is made before the request: nothing was sent
     assert not caplog.records
     text = repr(error) + repr(error.__cause__) + repr(error.__context__)
     assert KEYTAB not in text and PRINCIPAL not in text
@@ -418,7 +419,7 @@ def test_a_kdc_that_cannot_be_reached_is_an_outage(monkeypatch, caplog, failure)
     (error,) = calls(build(challenge_counting(seen), ATLAS_URL=f"{ATLAS},{OTHER}"))
 
     assert isinstance(error, AtlasUnavailable)
-    assert seen == ["atlas-a"]
+    assert seen == []  # the token is made before the request: nothing was sent
     assert [r.getMessage() for r in caplog.records] == ["atlas unreachable"]
 
 
@@ -453,13 +454,19 @@ def test_the_service_name_is_the_same_for_every_address(monkeypatch):
     env = {"ATLAS_URL": f"{ATLAS},{OTHER}"}
     calls(build(first_down, ATLAS_SPN="HTTP@atlas.example.test", **env))
     calls(build(first_down, **env))
-    assert [c["hostname"] for c in fake.contexts] == ["atlas.example.test", "atlas-b"]
+    # Each address tried is negotiated for: the one down too, before it was found down.
+    assert [c["hostname"] for c in fake.contexts] == [
+        "atlas.example.test",
+        "atlas.example.test",
+        "atlas-a",
+        "atlas-b",
+    ]
 
 
 def test_a_challenge_body_is_never_read(monkeypatch):
-    """The challenge is closed unread, however large or oddly coded its body."""
+    """A challenge to the token sent is a refusal, closed unread, however large or oddly
+    coded its body."""
     install(monkeypatch)
-    atlas = FakeAtlas()
     bodies: list[Counted] = []
     # Four times the cap in plain bytes, and a stacked coding no client should decode.
     payloads = {"identity": b" " * (4 * 1_048_576), "gzip, gzip": b"\x1f\x8b not gzip"}
@@ -467,21 +474,19 @@ def test_a_challenge_body_is_never_read(monkeypatch):
     for coding, payload in payloads.items():
 
         def handler(request: httpx.Request, coding=coding, payload=payload) -> httpx.Response:
-            if not request.headers.get("authorization"):
-                bodies.append(Counted(payload))
-                headers = {**CHALLENGE, "content-encoding": coding}
-                return httpx.Response(401, headers=headers, stream=bodies[-1])
-            return atlas.handle_request(request)
+            bodies.append(Counted(payload))
+            headers = {**CHALLENGE, "content-encoding": coding}
+            return httpx.Response(401, headers=headers, stream=bodies[-1])
 
         (found,) = calls(build(handler, ATLAS_MAX_RESPONSE_BYTES="1048576"))
-        assert isinstance(found, list), coding
+        assert isinstance(found, AtlasRefused), coding
     assert len(bodies) == 2
     assert all(body.sent == 0 and body.closed for body in bodies), [b.sent for b in bodies]
 
 
 def test_an_address_hung_after_a_fast_negotiation_is_left(monkeypatch, caplog):
-    """An address that answered its challenge, then did not answer the authenticated request
-    in time, is named once and left for the next calls."""
+    """An address that did not answer the authenticated request in time is named once and
+    left for the next calls; the request is not sent again (Atlas may still run it)."""
     caplog.set_level(logging.WARNING, logger="httpx")
     install(monkeypatch)  # a fast KDC
     handler = negotiating(FakeAtlas())
@@ -494,11 +499,10 @@ def test_an_address_hung_after_a_fast_negotiation_is_left(monkeypatch, caplog):
 
     client = build(hung, ATLAS_URL=f"{ATLAS},{OTHER}")
     first, second = calls(client, count=2)
-    assert isinstance(first, list) and isinstance(second, list)
+    assert isinstance(first, AtlasUnavailable) and isinstance(second, list)
     assert "atlas address 1 of 2 in ATLAS_URL did not answer in time" in caplog.text
-    hosts = [r.url.host for r in handler.seen]
-    # The hung request is not recorded: the challenge of a, then b for both calls.
-    assert hosts == ["atlas-a", "atlas-b", "atlas-b", "atlas-b", "atlas-b"]
+    # The hung request is not recorded; the next call goes to b.
+    assert [r.url.host for r in handler.seen] == ["atlas-b"]
 
 
 # ---------------------------------------------------------------- a slow or hung KDC
