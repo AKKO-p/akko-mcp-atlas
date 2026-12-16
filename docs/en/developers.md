@@ -105,10 +105,13 @@ count-columns = "my_package.plugin:register"
 Every tool a plugin adds is audited like a built-in one, runs through the same gate and has the
 same time budget. Three rules:
 
-- **Always pass the call's credentials.** `client.get` without `credentials` sends the server's
-  own account: in `impersonation` mode, its Kerberos principal without `doAs`, in `service` mode
-  the service account. Take them from `await tools.identity.credentials()`, which also notes
-  `atlas_user` for the audit and refuses a call without a verified caller.
+- **Always pass the call's credentials.** `client.get` requires `credentials`, a keyword
+  argument: take them from `await tools.identity.credentials()`, which also notes `atlas_user`
+  for the audit and refuses a call without a verified caller. `Credentials()` alone would send
+  the server's own account (in `impersonation` mode, its Kerberos principal without `doAs`).
+- **State what the tool does.** `registrar.tool(title)` registers a read-only tool; a tool that
+  writes says so: `registrar.tool(title, read_only=False, destructive=..., idempotent=...)`,
+  and hosts read these annotations to ask the user before a call.
 - **Validate and encode.** Check arguments (`check_guid`, `check_type_name`, `check_text`) and
   put a value into a path with `segment`, never by concatenation.
 - **Say what the call did.** `note(entities=..., rows=..., truncated=...)` fills the audit line;

@@ -70,8 +70,11 @@ lit doit garder un humain dans la boucle pour tout ce qui compte.
 - **Aucune redirection hors d'`ATLAS_URL`.** Une redirection n'est suivie que vers une autre
   adresse d'`ATLAS_URL` (un Atlas passif qui désigne l'actif), trois fois au plus. Une
   redirection ailleurs (une page de connexion Knox sur un autre hôte) est un refus.
-- **Aucun environnement.** `trust_env` est désactivé : aucun proxy, `.netrc` ni certificat venu de
-  l'environnement ; `ATLAS_PROXY` et `ATLAS_CA_BUNDLE` le disent explicitement. La vérification
+- **Aucun environnement.** `trust_env` est désactivé pour Atlas : aucun proxy, `.netrc` ni
+  certificat venu de l'environnement ; `ATLAS_PROXY` et `ATLAS_CA_BUNDLE` le disent
+  explicitement. Les lectures du JWKS et l'échange de jetons suivent `HTTP_PROXY`, `HTTPS_PROXY`
+  et `NO_PROXY`, pour qu'un proxy d'entreprise atteigne le fournisseur d'identité : ne mettez ces
+  variables dans le pod que si l'un est nécessaire. La vérification
   des certificats ne peut pas être désactivée.
 - **En-tête CSRF.** Chaque requête porte `X-XSRF-HEADER`, que le filtre CSRF d'Atlas demande aux
   clients qui ne sont pas des navigateurs, et un `User-Agent` `akko-mcp-atlas/<version>`.

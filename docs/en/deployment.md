@@ -190,7 +190,39 @@ values. Whatever the platform:
   `MCP_SHUTDOWN_TIMEOUT_SECONDS` ([Operations](operations.md#several-instances-and-a-clean-stop));
 - let only the ingress reach the MCP port, and only Prometheus and the kubelet reach the health
   port;
-- on OpenShift, the UBI 9 image runs under an arbitrary uid of group 0.
+- on OpenShift, the UBI 9 image runs under an arbitrary uid of group 0; the Debian image's user
+  is numeric (10001), so `runAsNonRoot` holds without a `runAsUser`.
+
+### Memory
+
+A pod needs about 150 MiB, plus, at the peak, `ATLAS_MAX_CONCURRENT_REQUESTS` answers of
+`ATLAS_MAX_RESPONSE_BYTES` held at once, each about 6 times its size once parsed as JSON:
+
+    memory ≈ 150 MiB + ATLAS_MAX_CONCURRENT_REQUESTS × ATLAS_MAX_RESPONSE_BYTES × 6
+           ≈ 150 MiB + 16 × 4 MiB × 6 ≈ 550 MiB with the defaults
+
+The chart's default limit is 1Gi (request 256Mi); its production values request 576Mi, so that a
+node never runs short at the peak, and run two to six replicas behind a disruption budget. Raise
+the limit with either setting. With `networkPolicy.enabled`, the egress to Atlas takes its ports
+from `atlas.urls` (443 or 80 when an address names none); see the chart's README.
+
+## First release
+
+What a first release needs once, outside the repository:
+
+- **GHCR packages are private when first pushed.** After the first release, open the
+  repository owner's packages and make the image (`akko-mcp-atlas`) and the chart
+  (`charts/akko-mcp-atlas`) public, or nobody can pull them without a token.
+- **Docker Hub.** The chart's default image is `akkoai/akko-mcp-atlas` on Docker Hub. The release
+  pushes it there only when the repository variable `DOCKERHUB_USERNAME` and the secret
+  `DOCKERHUB_TOKEN` are set; without them the image goes to GHCR only, and the chart's default
+  image does not exist (set `image.repository` to the GHCR image then).
+- **PyPI.** Add a trusted publisher for the project on pypi.org (this repository,
+  `release.yml`, environment `pypi`) and set the repository variable
+  `PYPI_TRUSTED_PUBLISHING=true`; until then the release uploads nothing to PyPI. The `registry`
+  workflow, which lists the release in the MCP registry, needs the version on PyPI first.
+- **OpenSSF Scorecard.** Its results are published only for a public repository; on a private
+  one the Scorecard workflow fails at the publish step.
 
 ## Trying it locally
 

@@ -180,6 +180,30 @@ something open renders, and NOTES.txt says what it leaves open (mcp-atlas.warnin
 {{- if not $v.networkPolicy.egress.atlas.to }}
 {{- fail "networkPolicy.enabled=true requires networkPolicy.egress.atlas.to: the peers of Atlas, or of the Knox gateway in front of it (an ipBlock, or a namespace and pod selector)." }}
 {{- end }}
+{{- /* The Atlas rule must let through every port the server opens (atlas.urls, or atlas.proxy). */}}
+{{- $needed := include "mcp-atlas.atlasEgressPorts" . | fromJsonArray }}
+{{- $listed := $v.networkPolicy.egress.atlas.ports }}
+{{- if and (not $listed) (not $needed) }}
+{{- fail "networkPolicy.enabled=true with only loopback addresses in atlas.urls (a sidecar) requires networkPolicy.egress.atlas.ports: the ports the sidecar opens to Atlas." }}
+{{- end }}
+{{- if $listed }}
+{{- $missing := list }}
+{{- range $needed }}
+{{- $p := int . }}
+{{- $covered := false }}
+{{- range $listed }}
+{{- if and (kindIs "map" .) (not (kindIs "string" .port)) (hasKey . "port") }}
+{{- $from := int .port }}
+{{- $to := ternary $from (int (.endPort | default 0)) (not .endPort) }}
+{{- if and (le $from $p) (le $p $to) (ne (upper (.protocol | default "TCP")) "UDP") }}{{- $covered = true }}{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $covered }}{{- $missing = append $missing $p }}{{- end }}
+{{- end }}
+{{- if $missing }}
+{{- fail (printf "networkPolicy.egress.atlas.ports does not let through port %s, which atlas.urls (or atlas.proxy) opens (443 or 80 when an address names none): add it, or leave the list empty to take the ports from the addresses." (join ", " $missing)) }}
+{{- end }}
+{{- end }}
 {{- if and $v.auth.enabled (not $v.networkPolicy.egress.identityProvider.to) }}
 {{- fail "networkPolicy.enabled=true with auth enabled requires networkPolicy.egress.identityProvider.to: the peers of the JWKS and token endpoints." }}
 {{- end }}

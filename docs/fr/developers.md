@@ -106,10 +106,14 @@ count-columns = "my_package.plugin:register"
 Chaque outil qu'ajoute un plugin est audité comme un outil intégré, passe par la même porte et a
 le même budget de temps. Trois règles :
 
-- **Passez toujours les identifiants de l'appel.** `client.get` sans `credentials` envoie le
-  compte propre du serveur : en mode `impersonation`, son principal Kerberos sans `doAs`, en mode
-  `service` le compte de service. Prenez-les de `await tools.identity.credentials()`, qui note
-  aussi `atlas_user` pour l'audit et refuse un appel sans appelant vérifié.
+- **Passez toujours les identifiants de l'appel.** `client.get` exige `credentials`, un argument
+  nommé : prenez-les de `await tools.identity.credentials()`, qui note aussi `atlas_user` pour
+  l'audit et refuse un appel sans appelant vérifié. `Credentials()` seul enverrait le compte
+  propre du serveur (en mode `impersonation`, son principal Kerberos sans `doAs`).
+- **Dites ce que fait l'outil.** `registrar.tool(titre)` enregistre un outil en lecture seule ;
+  un outil qui écrit le dit : `registrar.tool(titre, read_only=False, destructive=...,
+  idempotent=...)`, et les hôtes lisent ces annotations pour demander à l'utilisateur avant un
+  appel.
 - **Validez et encodez.** Vérifiez les arguments (`check_guid`, `check_type_name`, `check_text`)
   et placez une valeur dans un chemin avec `segment`, jamais par concaténation.
 - **Dites ce qu'a fait l'appel.** `note(entities=..., rows=..., truncated=...)` remplit la ligne

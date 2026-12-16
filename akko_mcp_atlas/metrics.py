@@ -1,6 +1,7 @@
 """Prometheus metrics, injectable with an isolated registry so they are testable.
 
-Counts the requests sent to Atlas, by outcome, and their latency; the requests refused
+Counts the requests sent to Atlas, by outcome, and their latency, and those another
+address took over; the tokens for Atlas the jwt mode had; the tool answers cut; the requests refused
 before any tool ran (by the door, or by the server's limits on tool calls), the tool calls
 in flight and the readiness probes; the tool calls by tool and outcome, their duration and
 rows, and the audit's lines and write failures, read from the audit lines themselves
@@ -65,6 +66,23 @@ class Metrics:
             "Requests sent to Atlas for the tools, by outcome (ok, not_found, bad_request, "
             "refused, too_large, unavailable)",
             ["outcome"],
+            registry=self.registry,
+        )
+        self.atlas_failovers = Counter(
+            "mcp_atlas_failovers_total",
+            "Requests to Atlas another address of ATLAS_URL took over",
+            registry=self.registry,
+        )
+        self.token_exchanges = Counter(
+            "mcp_atlas_token_exchanges_total",
+            "Tokens for Atlas the jwt mode had, by result (cached, exchanged, refused, failed)",
+            ["result"],
+            registry=self.registry,
+        )
+        self.truncations = Counter(
+            "mcp_atlas_tool_answers_truncated_total",
+            "Tool answers cut, by tool and reason (limit: a bound of the tool; bytes: its size)",
+            ["tool", "reason"],
             registry=self.registry,
         )
         self.atlas_duration = Histogram(
@@ -195,6 +213,11 @@ class Metrics:
         self.tool_calls.labels(tool=label, outcome=outcome(line)).inc()
         if event != TOOL_CALL:
             return
+        if line.get("truncated") is True:
+            reason = line.get("truncated_reason")
+            self.truncations.labels(
+                tool=label, reason=reason if reason in ("limit", "bytes") else "limit"
+            ).inc()
         duration = line.get("duration_ms")
         if isinstance(duration, int):
             self.tool_call_duration.labels(tool=label).observe(duration / 1000)
@@ -206,6 +229,14 @@ class Metrics:
         """Count one request sent to Atlas, by ``outcome``, and its latency."""
         self.atlas_requests.labels(outcome=outcome).inc()
         self.atlas_duration.observe(seconds)
+
+    def failed_over(self) -> None:
+        """Count one request another address of ``ATLAS_URL`` took over."""
+        self.atlas_failovers.inc()
+
+    def token_exchanged(self, result: str) -> None:
+        """Count one token for Atlas, by how it was had."""
+        self.token_exchanges.labels(result=result).inc()
 
     def jwks_fetched(self, ok: bool) -> None:
         """Count one read of the JWKS and record whether it succeeded."""

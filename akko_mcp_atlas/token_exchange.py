@@ -25,6 +25,7 @@ from typing import Any, Callable, Optional, Union
 
 import httpx
 
+from .atlas.secrets import FileSecret
 from .audit import current_call, time_allowed
 from .bounded_http import AnswerTooLarge, post_form
 from .config import Config
@@ -73,15 +74,37 @@ class TokenExchange:
         *,
         post: Optional[Callable[..., Any]] = None,
         clock: Callable[[], float] = time.monotonic,
+        observe: Optional[Callable[[str], None]] = None,
     ) -> None:
-        """Keep the exchange settings; nothing is sent until ``token_for``."""
+        """Keep the exchange settings; nothing is sent until ``token_for``. ``observe``
+        hears how each token was had: ``cached``, ``exchanged``, ``refused`` or ``failed``."""
         self._config = config
+        self._observe = observe or (lambda result: None)
+        # A mounted secret is followed when it is rotated, as ATLAS_PASSWORD_FILE is; the value
+        # read at start is served while the file cannot be read.
+        self._secret = (
+            FileSecret(
+                config.token_exchange_client_secret_file, "ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE"
+            )
+            if config.token_exchange_client_secret_file
+            else None
+        )
         self._post = post or post_form
         self._clock = clock
         self._timeout = max(0.0, config.token_exchange_timeout_seconds)
         self._cache: dict[str, tuple[str, float]] = {}
         self._flights: dict[str, _Flight] = {}
         self._lock = threading.Lock()
+
+    def _client_secret(self) -> str:
+        """The client secret: its file's content, read again when the file was rotated, or
+        the value read at start."""
+        if self._secret is None:
+            return self._config.token_exchange_client_secret
+        try:
+            return self._secret.value() or self._config.token_exchange_client_secret
+        except (OSError, UnicodeError):
+            return self._config.token_exchange_client_secret
 
     def describe(self) -> list[str]:
         """Lines ``--check`` prints, never the secret; raises ValueError on a setting the
@@ -124,6 +147,7 @@ class TokenExchange:
             now = self._clock()
             cached = self._cache.get(key)
             if cached is not None and cached[1] > now:
+                self._observe("cached")
                 return cached[0]
             allowed = time_allowed(self._timeout)
             flight = self._flights.get(key)
@@ -152,9 +176,11 @@ class TokenExchange:
             try:
                 token, lifetime = self._exchange(subject_token)
             except Exception as exc:  # noqa: BLE001 - raised again in each call that waits
+                self._observe("refused" if isinstance(exc, PermissionError) else "failed")
                 self._land(key, flight)
                 flight.answer.set_exception(exc)
                 return
+            self._observe("exchanged")
             self._land(key, flight, token, now, now + lifetime - _EXPIRY_MARGIN_SECONDS)
             flight.answer.set_result(token)
 
@@ -194,7 +220,7 @@ class TokenExchange:
             r = self._post(
                 cfg.token_exchange_url,
                 data=data,
-                auth=(cfg.token_exchange_client_id, cfg.token_exchange_client_secret),
+                auth=(cfg.token_exchange_client_id, self._client_secret()),
                 verify=tls_verify(cfg.token_exchange_verify),
                 timeout=self._timeout or None,
             )

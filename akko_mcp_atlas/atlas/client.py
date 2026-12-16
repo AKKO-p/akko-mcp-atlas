@@ -24,10 +24,14 @@ What an answer means:
   (``ATLAS-400-…``): ``AtlasBadRequest``. A 404 or a 400 without one (a page, a wrong path
   behind Knox) is ``AtlasUnavailable``;
 - a refused connection, a connection that does not open within
-  ``ATLAS_CONNECT_TIMEOUT_SECONDS``, a timeout, a body that cannot be decoded or a 5xx: the
-  next address is tried; when none answers, ``AtlasUnavailable``. An address that could not
-  be connected to, or that did not answer in time, is left for the next one in the calls
-  that follow, and logged once, by its position in ``ATLAS_URL``, until it answers again;
+  ``ATLAS_CONNECT_TIMEOUT_SECONDS``, a request that could not be sent in time, a body that
+  cannot be decoded or a 5xx: the next address is tried; when none answers,
+  ``AtlasUnavailable``. A request sent and not answered in time is not sent again to another
+  address (Atlas may still be running it: a costly query would run twice): it is
+  ``AtlasUnavailable``, or the call's time budget when the call's budget cut its wait. An
+  address that could not be connected to, or that did not answer in time, is left for the
+  next one in the calls that follow, and logged once, by its position in ``ATLAS_URL``,
+  until it answers again;
 - a 200 that is not JSON (a Knox login page) or JSON that cannot be read:
   ``AtlasUnavailable``; a 204: ``None``;
 - a body longer than ``ATLAS_MAX_RESPONSE_BYTES`` once decoded, or in a content coding
@@ -59,7 +63,7 @@ from urllib.parse import quote
 import httpx
 
 from .. import __version__
-from ..audit import time_allowed
+from ..audit import current_call, time_allowed
 from .errors import (
     AtlasAnswerTooLarge,
     AtlasBadRequest,
@@ -252,6 +256,9 @@ def _is_json(response: httpx.Response) -> bool:
 
 # What the client tells whoever counts its requests: the outcome and the seconds it took.
 RequestObserver = Callable[[str, float], None]
+# The seconds between two warnings that Atlas is unreachable: an outage is said, not each
+# call it fails.
+UNREACHABLE_LOG_SECONDS = 60.0
 
 
 class AtlasClient:
@@ -266,12 +273,18 @@ class AtlasClient:
         settings: AtlasSettings,
         transport: httpx.AsyncBaseTransport | None = None,
         observe: RequestObserver | None = None,
+        failover: Callable[[], None] | None = None,
     ) -> None:
-        """Open the client; nothing is sent until the first ``get``."""
+        """Open the client; nothing is sent until the first ``get``. ``failover`` hears each
+        request that another address of ``ATLAS_URL`` takes over."""
         self._settings = settings
         self._urls = settings.urls
         self._first = 0
         self._observe = observe
+        self._failover = failover or (lambda: None)
+        # When "atlas unreachable" was last said, on the monotonic clock; None: never.
+        self._warned_at: float | None = None
+        self._unheard = 0
         # The addresses already said not to answer in time, until one answers again.
         self._said: set[int] = set()
         # The monotonic time of the last 2xx answer of an address, for /ready: a refusal or a
@@ -304,10 +317,12 @@ class AtlasClient:
         path: str,
         params: Mapping[str, Any] | None = None,
         *,
-        credentials: Credentials = Credentials(),
+        credentials: Credentials,
     ) -> Any:
         """The JSON Atlas answers for ``path`` (under ``/api/atlas``, its segments encoded by
-        the caller with ``segment``), sent as ``credentials``; raises an ``AtlasError``."""
+        the caller with ``segment``), sent as ``credentials``; raises an ``AtlasError``.
+        ``credentials`` has no default: a plugin that forgot it would read Atlas as the
+        server's account (`akko_mcp_atlas.atlas.identity.CallIdentity` gives the call's)."""
         if self._slots is None:
             self._slots = asyncio.Semaphore(self._settings.max_concurrent_requests)
         started = time.monotonic()
@@ -345,6 +360,8 @@ class AtlasClient:
                 if outage.connect:
                     # A silent or closed address is not tried first again.
                     self._first = (index + 1) % count
+                if step + 1 < count:
+                    self._failover()
                 continue
             except _TooLarge:
                 raise AtlasAnswerTooLarge(TOO_LARGE) from None
@@ -370,10 +387,15 @@ class AtlasClient:
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 self._late(at)
                 raise _Outage(connect=True) from None
-            except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout):
-                # Connected, then no answer in time: a frozen server, or the active one stuck.
+            except (httpx.WriteTimeout, httpx.PoolTimeout):
+                # Not sent in time: another address may take it.
                 self._late(at)
                 raise _Outage(connect=True) from None
+            except httpx.ReadTimeout:
+                # Sent, then no answer in time: a frozen server, or a query that runs long.
+                # The next calls start at another address; this one is not sent again.
+                self._late(at)
+                raise self._no_answer() from None
             except (httpx.TransportError, httpx.DecodingError):
                 raise _Outage from None
             except NegotiationError as failed:
@@ -396,31 +418,40 @@ class AtlasClient:
             if not self._ours(target):
                 raise AtlasRefused("atlas redirected outside ATLAS_URL (a login page?)")
             # The redirect's location carries its own query; ours goes with it only when the
-            # location has none (Atlas's passive server keeps the query in its redirect).
-            url, params = str(target), (None if target.query else params)
+            # location has none (Atlas's passive server keeps the query in its redirect). The
+            # caller's doAs always goes: a location without it would be served as the account.
+            params = None if target.query else params
+            if params is None and credentials.do_as:
+                # Set in the location's own query, the caller's alone: a doAs the location
+                # names for someone else is replaced.
+                target = target.copy_set_param("doAs", credentials.do_as)
+            url = str(target)
         raise _Outage
 
     async def _fetch(
         self, url: str, params: list[tuple[str, str]] | None, credentials: Credentials
     ) -> tuple[httpx.Response, bytearray]:
-        """Send the request, and with Kerberos answer a ``Negotiate`` challenge: the challenge
-        is closed unread, and the request is sent again with a token. The body of the answer
-        is read only for the statuses whose body is read; any other is closed unread."""
+        """Send the request; with Kerberos, with a ``Negotiate`` token from the first send
+        (Atlas would only challenge a request without one: one round trip saved on each
+        request). A ``401`` that challenges a token sent is Atlas refusing it, never negotiated
+        again (`_read`). The body of the answer is read only for the statuses whose body is
+        read; any other is closed unread."""
         allowed = time_allowed(self._settings.timeout_seconds)
         timeout = httpx.Timeout(
             allowed, connect=min(allowed, self._settings.connect_timeout_seconds)
         )
         query = tuple(params) if params else None
         request = self._http.build_request("GET", url, params=query, timeout=timeout)
+        call = current_call()
+        if call is not None:  # counted in its audit line, sent or not
+            call.atlas_requests += 1
         auth: httpx.Auth | None = self._account
         if credentials.bearer:
             request.headers["Authorization"] = f"Bearer {credentials.bearer}"
             auth = None
-        response = await self._http.send(request, auth=auth, stream=True)
-        if self._kerberos is not None and self._kerberos.challenged(response):
-            await response.aclose()
+        if self._kerberos is not None:
             request = await self._kerberos.answer(request)
-            response = await self._http.send(request, auth=None, stream=True)
+        response = await self._http.send(request, auth=auth, stream=True)
         try:
             body = bytearray()
             if response.status_code in _READ_BODY:
@@ -505,9 +536,27 @@ class AtlasClient:
         except (ValueError, RecursionError):  # nested past what Python reads
             raise self._unavailable("atlas answered JSON that cannot be read") from None
 
-    @staticmethod
-    def _unavailable(why: str) -> AtlasUnavailable:
-        log.warning("atlas unreachable")
+    def _no_answer(self) -> Exception:
+        """A request sent and not answered in time: the call's time budget when the call's
+        budget, not ``ATLAS_TIMEOUT_SECONDS``, cut the wait; else ``AtlasUnavailable``."""
+        call = current_call()
+        allowed = time_allowed(self._settings.timeout_seconds)
+        if call is not None and allowed < self._settings.timeout_seconds:
+            return call.timed_out()
+        return self._unavailable("atlas did not answer in time")
+
+    def _unavailable(self, why: str) -> AtlasUnavailable:
+        """``AtlasUnavailable``, said in the log once every ``UNREACHABLE_LOG_SECONDS``, with
+        the failures not said since."""
+        now = time.monotonic()
+        if self._warned_at is None or now - self._warned_at >= UNREACHABLE_LOG_SECONDS:
+            if self._unheard:
+                log.warning("atlas unreachable (%d more since the last warning)", self._unheard)
+            else:
+                log.warning("atlas unreachable")
+            self._warned_at, self._unheard = now, 0
+        else:
+            self._unheard += 1
         return AtlasUnavailable(why)
 
     def close(self) -> None:

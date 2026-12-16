@@ -1,0 +1,64 @@
+name: watch
+# The server live, out of the pull request's path: a disposable Keycloak (token exchange) and
+# Apache Atlas (sburn/apache-atlas, pinned by digest, some 3.6 GB, minutes to start), the server
+# built from the commit, every check of integration/check.py, then everything removed. Every
+# night, by hand (workflow_dispatch, on any branch), and on a pull request that changes the
+# integration itself. A failure of the night is written in one open issue, labelled `watch`, so
+# that a regression against a live Atlas is seen the next morning, not at the release.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: ["integration/**", ".github/workflows/watch.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: watch-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    name: integration (Keycloak and Atlas)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build, start, check, remove
+        run: bash integration/run.sh 2>&1 | tee integration.txt
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: integration
+          path: integration.txt
+  report:
+    # One open issue for the failures of the night: written when the scheduled run failed, left
+    # alone otherwise. Closing it is a maintainer's act, once the fix is merged.
+    if: always() && github.event_name == 'schedule' && needs.integration.result == 'failure'
+    needs: [integration]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          {
+            echo "The nightly integration against a live Atlas failed: $RUN"
+            if [ -f integration/integration.txt ]; then
+              echo; echo '```'; tail -n 80 integration/integration.txt; echo '```'
+            fi
+          } > body.md
+          number=$(gh issue list -R "$GITHUB_REPOSITORY" --label watch --state open --json number -q '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" -R "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh label create watch -R "$GITHUB_REPOSITORY" --color B60205 \
+              --description "Found by the nightly watch" 2>/dev/null || true
+            gh issue create -R "$GITHUB_REPOSITORY" --label watch \
+              --title "The nightly integration failed" --body-file body.md
+          fi

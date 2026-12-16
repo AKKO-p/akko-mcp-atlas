@@ -17,3 +17,15 @@ serviceMonitor:
   enabled: true
   labels:
     release: prometheus
+# The egress to Knox takes its port from atlas.urls: 8443.
+networkPolicy:
+  enabled: true
+  egress:
+    atlas:
+      to:
+        - ipBlock:
+            cidr: 192.0.2.30/32
+    identityProvider:
+      to:
+        - ipBlock:
+            cidr: 192.0.2.10/32

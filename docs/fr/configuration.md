@@ -31,11 +31,11 @@ lui-même : la porte d'entrée, les outils et leurs bornes, l'audit et le proces
 | `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB` | `kerberos` : le principal du serveur et le chemin de son keytab, qui doit être lisible. Demande l'extra `kerberos` (`pyspnego`) ; refusé avec tout réglage `basic` ou `knox` | aucun (obligatoire avec `kerberos`) |
 | `ATLAS_SPN` | `kerberos` : le principal de service d'Atlas, sous la forme `<service>@<hôte>` (comme `HTTP@atlas.example.com`) | `HTTP@<hôte de la requête>` |
 | `ATLAS_CA_BUNDLE` | le chemin d'un fichier d'autorités (PEM) pour vérifier le certificat d'Atlas. Aucun réglage ne désactive la vérification des certificats | le magasin du système |
-| `ATLAS_PROXY` | un proxy `http` ou `https` pour les requêtes vers Atlas. `HTTP_PROXY`, `HTTPS_PROXY` et `.netrc` de l'environnement ne sont jamais lus | aucun |
-| `ATLAS_TIMEOUT_SECONDS` | le plus de secondes qu'une requête vers une adresse peut prendre, plus de 0. Une requête n'attend pas non plus au-delà de ce qui reste du budget de son appel | `10` |
+| `ATLAS_PROXY` | un proxy `http` ou `https` pour les requêtes vers Atlas. `HTTP_PROXY`, `HTTPS_PROXY` et `.netrc` de l'environnement ne sont jamais lus. À travers un proxy, le `http` simple traverse le réseau même vers une adresse de bouclage : un mot de passe ou un jeton Knox y est refusé | aucun |
+| `ATLAS_TIMEOUT_SECONDS` | le plus de secondes qu'une requête vers une adresse peut prendre, plus de 0. Une requête n'attend pas non plus au-delà de ce qui reste du budget de son appel. Une requête envoyée sans réponse à temps n'est pas renvoyée à une autre adresse (elle tourne peut-être encore) : l'appel répond `unavailable`, ou `time_budget` quand le budget de l'appel a coupé l'attente | `10` |
 | `ATLAS_CONNECT_TIMEOUT_SECONDS` | le plus de secondes pour ouvrir une connexion vers une adresse, plus de 0 et moins qu'`ATLAS_TIMEOUT_SECONDS`, pour qu'une adresse muette laisse la place à la suivante à temps | `2` |
 | `ATLAS_MAX_CONCURRENT_REQUESTS` | requêtes vers Atlas en vol dans le processus, tous appels confondus, de 1 à 256 ; c'est aussi le nombre de threads des négociations Kerberos | `16` |
-| `ATLAS_MAX_RESPONSE_BYTES` | le plus long corps d'une réponse d'Atlas, une fois décompressé, de 1048576 à 2147483648. Lu en flux et arrêté au-delà de la borne : l'appel répond `too_large` | `16777216` |
+| `ATLAS_MAX_RESPONSE_BYTES` | le plus long corps d'une réponse d'Atlas, une fois décompressé, de 1048576 à 67108864. Lu en flux et arrêté au-delà de la borne : l'appel répond `too_large`. Chaque requête en cours peut en tenir autant, environ 6 fois une fois analysée en JSON | `4194304` |
 | `ATLAS_CLUSTERS` | objet JSON qui associe chaque catalogue Trino à son cluster Atlas, comme `{"hive": "primary", "iceberg": "primary"}`. Les catalogues sont mis en minuscules ; un catalogue nommé deux fois une fois mis en minuscules est une erreur de démarrage. Utilisé par `describe_catalog_table` et pour `trino_names` (voir [Les outils](tools.md#describe_catalog_table)) | aucun : aucun nom Trino n'est résolu |
 | `ATLAS_TABLE_TYPES` | les types d'entité d'une table, séparés par des virgules, dans l'ordre où `describe_catalog_table` les essaie | `hive_table,iceberg_table` |
 
@@ -59,7 +59,7 @@ jeton vérifié de l'appelant et demande un jeton dont l'audience est Atlas (Kno
 |---|---|---|
 | `ATLAS_TOKEN_EXCHANGE_URL` | le point de jeton du fournisseur d'identité ; `https` seulement, puisqu'il porte un secret client | aucun (obligatoire en `jwt`) |
 | `ATLAS_TOKEN_EXCHANGE_CLIENT_ID` | le client confidentiel de ce serveur chez le fournisseur d'identité, envoyé en authentification Basic | aucun (obligatoire en `jwt`) |
-| `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET`, `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` | son secret, ou le chemin d'un fichier qui le contient (lu une fois, au démarrage). `--check` dit qu'il est défini, jamais ce qu'il est | aucun (obligatoire en `jwt`) |
+| `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET`, `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` | son secret, ou le chemin d'un fichier qui le contient (relu quand le fichier change, comme un secret monté ; la dernière valeur est gardée tant qu'il ne peut pas être lu). `--check` dit qu'il est défini, jamais ce qu'il est | aucun (obligatoire en `jwt`) |
 | `ATLAS_TOKEN_EXCHANGE_AUDIENCE` | l'audience du jeton demandé pour Atlas, celle que Knox accepte. Jamais une audience que ce serveur accepte : un recoupement est une erreur de démarrage | aucun (obligatoire en `jwt`) |
 | `ATLAS_TOKEN_EXCHANGE_SCOPE` | les scopes à demander avec ce jeton, séparés par des espaces | aucun |
 | `ATLAS_TOKEN_EXCHANGE_VERIFY` | vérification TLS du point de jeton : `true`, `false`, ou le chemin d'un fichier d'autorités. Une valeur comme `1`, `0`, `yes` ou `no` est une erreur de démarrage ; `false` fait l'objet d'un avertissement | `true` |
@@ -188,4 +188,4 @@ Un nom inconnu empêche le démarrage. [Développeurs](developers.md) dit ce que
 |---|---|
 | `OTEL_*` | avec `MCP_OTEL=on`, les variables standard d'OpenTelemetry fixent l'exportateur et l'échantillonnage |
 | `OTEL_PYTHON_TRACER_PROVIDER` | quand elle nomme un fournisseur qu'aucun paquet installé ne fournit, le serveur la retire au démarrage, le dit, et n'émet aucun span |
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | jamais lues pour Atlas, ni pour `/ready` (`ATLAS_PROXY` l'est) ; les lectures du JWKS et l'échange de jetons passent par elles, comme le font les clients HTTP Python habituels |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | jamais lues pour Atlas, ni pour `/ready` (`ATLAS_PROXY` l'est) ; les lectures du JWKS et l'échange de jetons passent par elles, comme le font les clients HTTP Python habituels, pour qu'un proxy d'entreprise atteigne le fournisseur d'identité |

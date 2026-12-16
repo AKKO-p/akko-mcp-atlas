@@ -16,8 +16,12 @@ shaped (`akko_mcp_atlas.shaping`) and bounded to ``MCP_MAX_RESULT_BYTES``.
 from __future__ import annotations
 
 import re
+import time
+from collections import OrderedDict
 from collections.abc import Mapping
-from typing import Any, Callable, Literal, Optional
+from typing import Annotated, Any, Callable, Literal, Optional
+
+from pydantic import Field
 
 from .atlas.client import AtlasClient, Credentials, segment
 from .atlas.errors import AtlasBadRequest, AtlasNotFound
@@ -42,8 +46,44 @@ TYPE_CATEGORIES = (
     "business_metadata",
 )
 MAX_NAME_CHARS = 1024
+# The furthest offset in a list a tool reads whole from Atlas (columns, terms, types).
+MAX_ITEMS = 1_000_000
+# A page clause of a DSL query, outside its quoted strings: the page is the arguments' own,
+# within the server's bounds, never a clause that asks Atlas for more.
+_DSL_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
+_DSL_PAGE = re.compile(r"\b(?:limit|offset)\s+\d", re.IGNORECASE)
+# How long the answers that change only with the model of the catalogue (its type
+# definitions, Atlas's version) are kept, and how many: each by the user Atlas saw, since
+# Ranger may show one user fewer types than another.
+CACHE_SECONDS = 300.0
+CACHE_ENTRIES = 256
 # The fields of a type definition's attribute an answer keeps.
 _ATTRIBUTE_FIELDS = ("name", "typeName", "cardinality", "isOptional", "isUnique", "isIndexable")
+
+
+# The next step an agent may take when a tool fails, by the kind of the failure.
+HINTS_GUID = {"not_found": "find the entity with search_entities and use the guid it answers"}
+HINTS_SEARCH = {
+    "invalid_argument": "check the type and classification names with list_types",
+}
+HINTS_BY_NAME = {
+    "not_found": "find the entity with search_entities (its name, its type_name)",
+    "invalid_argument": "check the type name with list_types",
+}
+HINTS_TABLE = {
+    "not_found": "find the table with search_entities (its name, type_name hive_table), "
+    "then get_entity with its guid",
+}
+HINTS_TYPE = {"not_found": "list the type names with list_types"}
+# What the paging arguments say, in every tool that takes them.
+LIMIT = "the items of a page; 0: the server's default (MCP_SEARCH_LIMIT)"
+OFFSET = "the first item to answer: the next_offset of the page before"
+
+
+def _arg(description: str, **schema: Any) -> Any:
+    """An argument's description, and bounds the schema states (``minimum``) without the
+    validation of the SDK: the tool checks them itself and answers ``invalid_argument``."""
+    return Field(description=description, json_schema_extra=schema or None)
 
 
 def check_guid(value: Any, what: str = "guid") -> str:
@@ -109,6 +149,9 @@ class AtlasTools:
         self.config = config
         self.settings = client.settings
         self.shaper = Shaper(config.text_chars, config.max_relations, self.trino_names)
+        self._cache: OrderedDict[tuple[str, str, str], tuple[float, Any]] = OrderedDict()
+        # The type of table each catalog's tables were last found under: tried first.
+        self._table_type: dict[str, str] = {}
 
     # Helpers.
 
@@ -130,6 +173,24 @@ class AtlasTools:
     async def _get(self, path: str, params: Optional[Mapping[str, Any]] = None) -> Any:
         credentials: Credentials = await self.identity.credentials()
         return await self.client.get(path, params, credentials=credentials)
+
+    async def _get_model(self, path: str, params: Optional[Mapping[str, Any]] = None) -> Any:
+        """``_get`` for what changes only with the model of the catalogue (type definitions,
+        Atlas's version): kept ``CACHE_SECONDS`` for the user Atlas sees, the latest
+        ``CACHE_ENTRIES`` answers in all. A failure is never kept."""
+        credentials: Credentials = await self.identity.credentials()
+        key = (credentials.user, path, repr(sorted((params or {}).items())))
+        now = time.monotonic()
+        held = self._cache.get(key)
+        if held is not None and now - held[0] < CACHE_SECONDS:
+            self._cache.move_to_end(key)
+            return held[1]
+        doc = await self.client.get(path, params, credentials=credentials)
+        self._cache[key] = (now, doc)
+        self._cache.move_to_end(key)
+        while len(self._cache) > CACHE_ENTRIES:
+            self._cache.popitem(last=False)
+        return doc
 
     def _answer(self, answer: dict, lists: tuple[str, ...] = ()) -> str:
         return dumps(bounded(answer, self.config.max_result_bytes, lists))
@@ -168,26 +229,64 @@ class AtlasTools:
                 out["next_offset"] = offset + len(items)
         return out
 
+    def _slice(
+        self, out: dict[str, Any], key: str, items: list[Any], offset: int, next_key: str
+    ) -> int:
+        """Put in ``out[key]`` the page of ``items`` that starts at ``offset``,
+        ``max_relations`` long; past it, ``out[next_key]`` is where the next page starts and
+        ``out[key + "_cut"]`` counts what is left. Returns the page's length."""
+        page = items[offset : offset + self.shaper.max_relations]
+        if page:
+            out[key] = page
+        rest = len(items) - offset - len(page)
+        if rest > 0:
+            out[next_key] = offset + len(page)
+            out[f"{key}_cut"] = rest
+        return len(page)
+
+    def _bounded_page(
+        self,
+        answer: dict[str, Any],
+        lists: tuple[str, ...],
+        pages: tuple[tuple[str, int, int, str], ...],
+    ) -> str:
+        """``answer`` bounded; each ``(key, offset, length, next_key)`` page that the byte
+        bound cut goes on where it was cut (``next_key``)."""
+        out = bounded(answer, self.config.max_result_bytes, lists)
+        if "error" not in out:
+            for key, offset, length, next_key in pages:
+                kept = len(_list(out.get(key)))
+                if kept < length:
+                    out[next_key] = offset + kept
+        return dumps(out)
+
+    @staticmethod
+    def _start(offset: Any, what: str = "offset") -> int:
+        return check_range(offset, what, 0, MAX_ITEMS)
+
     # search
 
     async def search_entities(
         self,
-        query: str = "",
-        type_name: str = "",
-        classification: str = "",
-        term: str = "",
-        limit: int = 0,
-        offset: int = 0,
-        include_deleted: bool = False,
+        query: Annotated[
+            str, _arg('free text matched against names and descriptions, such as "customer"')
+        ] = "",
+        type_name: Annotated[
+            str, _arg("an entity type, such as hive_table, hive_column, kafka_topic (subtypes too)")
+        ] = "",
+        classification: Annotated[str, _arg("a classification, such as PII")] = "",
+        term: Annotated[str, _arg("a glossary term, as term@glossary")] = "",
+        limit: Annotated[int, _arg(LIMIT, minimum=0)] = 0,
+        offset: Annotated[int, _arg(OFFSET, minimum=0)] = 0,
+        include_deleted: Annotated[bool, _arg("include deleted entities")] = False,
     ) -> str:
         """Find entities (tables, columns, databases, processes...) in the Atlas catalogue.
 
-        Give one or more of: query, free text matched against names and descriptions
-        ("customer", "sales_*"); type_name, an entity type such as hive_table, hive_column,
-        hive_db, iceberg_table, kafka_topic (subtypes included); classification, such as
-        PII; term, a glossary term as term@glossary. Results come by pages of limit (0: the
-        server's default), from offset; "approximate_count" is Atlas's estimate of all
-        matches, and "next_offset" is set when there may be more.
+        Give one or more of query, type_name, classification and term. Answers "entities",
+        each with guid, type, name, qualified_name, a short description, owner,
+        classifications, terms and, for a table, trino_names; "count" (the entities served),
+        "next_offset" (where the next page starts) when there may be more, and
+        "approximate_count", Atlas's estimate of all matches. Read one with get_entity.
         """
         try:
             if not (query or type_name or classification or term):
@@ -209,7 +308,7 @@ class AtlasTools:
             doc = await self._get("/v2/search/basic", params)
             return self._search_answer(doc, params["limit"], params["offset"])
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
-            return error_answer(exc)
+            return error_answer(exc, HINTS_SEARCH)
 
     def _search_answer(self, doc: Any, limit: int, offset: int) -> str:
         doc = doc if isinstance(doc, Mapping) else {}
@@ -227,20 +326,46 @@ class AtlasTools:
         key = "rows" if rows is not None else "entities"
         if len(answer[key]) >= limit:
             answer["next_offset"] = offset + limit
-        if isinstance(doc.get("approximateCount"), int) and doc["approximateCount"] >= 0:
-            answer["approximate_count"] = doc["approximateCount"]
+        approximate = doc.get("approximateCount")
+        if isinstance(approximate, int) and not isinstance(approximate, bool) and approximate >= 0:
+            answer["approximate_count"] = approximate
+            # A short page (entities deleted or hidden from the caller) is not the last one
+            # when Atlas counts more.
+            if approximate > offset + len(answer[key]) and answer[key]:
+                answer["next_offset"] = offset + limit
+        if not answer[key] and not offset:
+            answer["hint"] = (
+                "nothing matched: try fewer filters, a wildcard (sales*), or another type_name "
+                "(list_types)"
+            )
         return dumps(self._page(answer, ("entities", "rows"), key, offset))
 
-    async def search_dsl(self, query: str, limit: int = 0, offset: int = 0) -> str:
+    async def search_dsl(
+        self,
+        query: Annotated[
+            str,
+            _arg(
+                'an Atlas DSL query, such as: hive_table where name = "sales"; hive_column '
+                'where table.name = "sales" select name, type; hive_table isa PII. No limit '
+                "or offset clause: give them as arguments"
+            ),
+        ],
+        limit: Annotated[int, _arg(LIMIT, minimum=0)] = 0,
+        offset: Annotated[int, _arg(OFFSET, minimum=0)] = 0,
+    ) -> str:
         """Run an Atlas DSL query, the catalogue's own query language: read only.
 
-        Examples: hive_table where name = "sales"; hive_column where table.name = "sales"
-        select name, type; hive_table isa PII; hive_db where name like "fin*". Results come
-        by pages of limit (0: the server's default), from offset; a "select" answers "columns"
-        and "rows".
+        Answers as search_entities; a "select" answers "columns" and "rows" instead, and
+        "count" and "next_offset" follow its rows. A query Atlas cannot parse answers
+        invalid_argument: check the type and attribute names with list_types and get_type.
         """
         try:
             text = check_text(query, "query", self.config.dsl_max_chars)
+            if _DSL_PAGE.search(_DSL_QUOTED.sub('""', text)):
+                raise ValueError(
+                    "give the page with the limit and offset arguments, not as a limit or "
+                    "offset clause of the query"
+                )
             size, start = self._limit(limit), self._offset(offset)
             note(query=text)
             doc = await self._get("/v2/search/dsl", {"query": text, "limit": size, "offset": start})
@@ -259,21 +384,34 @@ class AtlasTools:
 
     # entity
 
-    async def get_entity(self, guid: str, include_relations: bool = True) -> str:
-        """Read one entity by its GUID: name, type, status, description, owner, attributes,
-        classifications, glossary terms, labels and, with include_relations, the entities it
-        relates to (by name and GUID, bounded)."""
+    async def get_entity(
+        self,
+        guid: Annotated[
+            str, _arg("the GUID of the entity, as a search or another tool answered it")
+        ],
+        include_relations: Annotated[
+            bool, _arg("list the entities it relates to (by name and GUID, bounded)")
+        ] = True,
+    ) -> str:
+        """Read one entity by its GUID.
+
+        Answers its name, type, status, description, owner, "attributes", classifications,
+        glossary terms, labels and "relations" (each related entity by name and GUID; follow
+        lineage with get_lineage). A list or a mapping cut to its bound counts the rest in
+        "<name>_cut"; a text cut is named in "cut".
+        """
         try:
             check_guid(guid)
+            note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
             doc = await self._get(
                 f"/v2/entity/guid/{segment(guid)}",
                 {"minExtInfo": True, "ignoreRelationships": not include_relations},
             )
             return self._entity_answer(doc)
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
-            return error_answer(exc)
+            return error_answer(exc, HINTS_GUID)
 
-    def _entity_answer(self, doc: Any, columns: bool = False) -> str:
+    def _entity_answer(self, doc: Any, columns: bool = False, column_offset: int = 0) -> str:
         doc = doc if isinstance(doc, Mapping) else {}
         entity = doc.get("entity")
         if not isinstance(entity, Mapping):
@@ -288,7 +426,11 @@ class AtlasTools:
                 answer.get("relations", {}).pop("columns_cut", None)
                 if not answer.get("relations"):
                     answer.pop("relations", None)
-                self.shaper.bounded_list(answer, "columns", cols)
+            length = self._slice(answer, "columns", cols, column_offset, "next_column_offset")
+            note(entities=[answer["guid"]] if answer.get("guid") else [], rows=1)
+            return self._bounded_page(
+                answer, ("columns",), (("columns", column_offset, length, "next_column_offset"),)
+            )
         note(entities=[answer["guid"]] if answer.get("guid") else [], rows=1)
         return self._answer(answer, ("columns",))
 
@@ -306,27 +448,52 @@ class AtlasTools:
                 if name:
                     ref["name"] = name
 
-    async def get_entity_by_name(self, type_name: str, qualified_name: str) -> str:
-        """Read one entity by its type and qualified name, such as hive_table and
-        sales.orders@primary; as get_entity."""
+    async def get_entity_by_name(
+        self,
+        type_name: Annotated[str, _arg("the entity type, such as hive_table")],
+        qualified_name: Annotated[str, _arg("its qualified name, such as sales.orders@primary")],
+    ) -> str:
+        """Read one entity by its type and qualified name; answers as get_entity. Not
+        found: find it with search_entities."""
         try:
             check_type_name(type_name)
             check_text(qualified_name, "qualified_name", MAX_NAME_CHARS)
+            note(query=f"{type_name}\n{qualified_name}")  # the target, as its digest
             doc = await self._get(
                 f"/v2/entity/uniqueAttribute/type/{segment(type_name)}",
                 {"attr:qualifiedName": qualified_name, "minExtInfo": True},
             )
             return self._entity_answer(doc)
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
-            return error_answer(exc)
+            return error_answer(exc, HINTS_BY_NAME)
 
-    async def describe_catalog_table(self, table: str) -> str:
-        """Describe a table by its Trino name, catalog.schema.table, as the catalogue holds
-        it: description, owner, classifications, terms, and its columns with their types,
-        descriptions, classifications and terms. Use the same full names as the Trino
-        server's tools."""
+    async def describe_catalog_table(
+        self,
+        table: Annotated[
+            str,
+            _arg(
+                "the table: its bare name with catalog and schema, or catalog.schema.table "
+                "alone, the names the Trino server's tools use"
+            ),
+        ],
+        catalog: Annotated[str, _arg("the Trino catalog, such as hive")] = "",
+        schema: Annotated[str, _arg("the schema (the Trino schema, the Hive database)")] = "",
+        column_offset: Annotated[
+            int, _arg("the first column to answer, for a table wider than one answer", minimum=0)
+        ] = 0,
+    ) -> str:
+        """Describe a table by its Trino name as the catalogue holds it: description, owner,
+        classifications, terms, and its "columns" with their types, descriptions,
+        classifications and terms. A wide table answers its columns by pages:
+        "next_column_offset" says where the next page starts."""
         try:
+            if catalog or schema:
+                if not (catalog and schema):
+                    raise ValueError("give catalog and schema together, or neither")
+                table = f"{catalog}.{schema}.{table}"
             catalog, schema, name = trino_name_parts(table)
+            note(query=f"{catalog}.{schema}.{name}")  # the target, as its digest
+            column_offset = self._start(column_offset, "column_offset")
             cluster = self.settings.clusters.get(catalog)
             if cluster is None:
                 raise ValueError(
@@ -334,7 +501,9 @@ class AtlasTools:
                     "(ATLAS_CLUSTERS); use get_entity_by_name with the qualified name"
                 )
             qualified = f"{schema}.{name}@{cluster}"
-            for type_name in self.settings.table_types:
+            last = self._table_type.get(catalog)
+            types = sorted(self.settings.table_types, key=lambda t: t != last)
+            for type_name in types:
                 try:
                     doc = await self._get(
                         f"/v2/entity/uniqueAttribute/type/{segment(type_name)}",
@@ -342,19 +511,26 @@ class AtlasTools:
                     )
                 except (AtlasNotFound, AtlasBadRequest):
                     continue  # not a table of this type, or a type this Atlas does not have
-                return self._entity_answer(doc, columns=True)
+                self._table_type[catalog] = type_name
+                return self._entity_answer(doc, columns=True, column_offset=column_offset)
             raise AtlasNotFound(
                 f"atlas holds no table {qualified!r} of the types "
                 f"{', '.join(self.settings.table_types)}, or the caller may not see it"
             )
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
-            return error_answer(exc)
+            return error_answer(exc, HINTS_TABLE)
 
-    async def get_entity_classifications(self, guid: str) -> str:
+    async def get_entity_classifications(
+        self,
+        guid: Annotated[
+            str, _arg("the GUID of the entity, as a search or another tool answered it")
+        ],
+    ) -> str:
         """The classifications of one entity (such as PII, with their attributes), and the
         entity each was propagated from when it was."""
         try:
             check_guid(guid)
+            note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
             doc = await self._get(f"/v2/entity/guid/{segment(guid)}/classifications")
             raw = doc.get("list") if isinstance(doc, Mapping) else doc
             items = [
@@ -370,11 +546,18 @@ class AtlasTools:
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
-    async def get_entity_audit(self, guid: str, count: int = 0) -> str:
-        """The latest changes of one entity: when, by whom, which action (created, updated,
-        classification added...), newest first; count events at most (0: the server's default)."""
+    async def get_entity_audit(
+        self,
+        guid: Annotated[
+            str, _arg("the GUID of the entity, as a search or another tool answered it")
+        ],
+        count: Annotated[int, _arg("the events at most; 0: the server's default", minimum=0)] = 0,
+    ) -> str:
+        """The latest changes of one entity, newest first: when, by whom, which action
+        (created, updated, classification added...)."""
         try:
             check_guid(guid)
+            note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
             wanted = check_range(
                 count or self.config.audit_events,
                 "count",
@@ -407,15 +590,21 @@ class AtlasTools:
 
     async def get_lineage(
         self,
-        guid: str,
-        direction: Literal["INPUT", "OUTPUT", "BOTH"] = "BOTH",
-        depth: int = 0,
+        guid: Annotated[
+            str, _arg("the GUID of the entity, as a search or another tool answered it")
+        ],
+        direction: Annotated[
+            Literal["INPUT", "OUTPUT", "BOTH"],
+            _arg("INPUT: where its data comes from; OUTPUT: where it goes; BOTH"),
+        ] = "BOTH",
+        depth: Annotated[int, _arg("the hops at most; 0: the server's default", minimum=0)] = 0,
     ) -> str:
-        """The lineage of one entity: where its data comes from (INPUT), where it goes
-        (OUTPUT) or both, up to depth hops (0: the server's default). Answers the entities met
-        and the edges between them (from, to), including the processes that move the data."""
+        """The lineage of one entity: the "entities" met, nearest first, and the "edges"
+        between them (from, to), the processes that move the data included. Past the bound,
+        the farthest entities are cut and counted in "entities_cut"."""
         try:
             check_guid(guid)
+            note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
             if direction not in ("INPUT", "OUTPUT", "BOTH"):
                 raise ValueError("direction must be INPUT, OUTPUT or BOTH")
             hops = check_range(
@@ -429,15 +618,14 @@ class AtlasTools:
             )
             return self._lineage_answer(guid, direction, hops, doc)
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
-            return error_answer(exc)
+            return error_answer(exc, HINTS_GUID)
 
     def _lineage_answer(self, guid: str, direction: str, depth: int, doc: Any) -> str:
         doc = doc if isinstance(doc, Mapping) else {}
         nodes = doc.get("guidEntityMap")
         nodes = nodes if isinstance(nodes, Mapping) else {}
         cap = self.config.lineage_max_entities
-        order = [guid] if guid in nodes else []
-        order += [g for g in nodes if g != guid]
+        order = _nearest_first(guid, nodes, _list(doc.get("relations")))
         kept = order[:cap]
         keep = set(kept)
         entities = [self.shaper.header(nodes[g]) for g in kept if isinstance(nodes[g], Mapping)]
@@ -463,7 +651,9 @@ class AtlasTools:
 
     # glossary
 
-    def _glossary(self, glossary: Mapping[str, Any], with_terms: bool) -> dict[str, Any]:
+    def _glossary(
+        self, glossary: Mapping[str, Any], with_terms: bool, offset: int = 0
+    ) -> dict[str, Any]:
         cut: list[str] = []
         out = compact(
             {
@@ -501,15 +691,19 @@ class AtlasTools:
             if isinstance(c, Mapping)
         ]
         if with_terms:
-            self.shaper.bounded_list(out, "terms", terms)
-            self.shaper.bounded_list(out, "categories", categories)
+            self._slice(out, "terms", terms, offset, "next_offset")
+            self._slice(out, "categories", categories, offset, "next_offset")
         else:
             out["term_count"] = len(terms)
         return out
 
-    async def list_glossaries(self, limit: int = 0, offset: int = 0) -> str:
+    async def list_glossaries(
+        self,
+        limit: Annotated[int, _arg(LIMIT, minimum=0)] = 0,
+        offset: Annotated[int, _arg(OFFSET, minimum=0)] = 0,
+    ) -> str:
         """The business glossaries of the catalogue: name, description and how many terms
-        each holds. Read one with get_glossary."""
+        each holds; "next_offset" when there may be more. Read one with get_glossary."""
         try:
             wanted = self._limit(limit)
             doc = await self._get(
@@ -527,24 +721,45 @@ class AtlasTools:
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
-    async def get_glossary(self, guid: str) -> str:
-        """One glossary by its GUID, with its terms and categories (by name and GUID)."""
+    async def get_glossary(
+        self,
+        guid: Annotated[str, _arg("the GUID of the glossary, as list_glossaries answers it")],
+        offset: Annotated[
+            int, _arg("the first term and category to answer, for a large glossary", minimum=0)
+        ] = 0,
+    ) -> str:
+        """One glossary by its GUID, with its "terms" and "categories" (by name and GUID), by
+        pages: "next_offset" says where the next page starts. Read a term with get_term."""
         try:
             check_guid(guid)
+            note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
+            offset = self._start(offset)
             doc = await self._get(f"/v2/glossary/{segment(guid)}")
             if not isinstance(doc, Mapping):
                 raise AtlasNotFound("atlas answered no glossary")
-            answer = self._glossary(doc, True)
+            answer = self._glossary(doc, True, offset)
             note(entities=[guid], rows=len(answer.get("terms", [])))
-            return self._answer(answer, ("terms", "categories"))
+            length = len(answer.get("terms", []))
+            return self._bounded_page(
+                answer, ("terms", "categories"), (("terms", offset, length, "next_offset"),)
+            )
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
-    async def get_term(self, guid: str) -> str:
+    async def get_term(
+        self,
+        guid: Annotated[str, _arg("the GUID of the term, as get_glossary answers it")],
+        offset: Annotated[
+            int, _arg("the first assigned entity to answer, for a term used widely", minimum=0)
+        ] = 0,
+    ) -> str:
         """One glossary term by its GUID: definition, examples, abbreviation, its glossary,
-        its related terms (synonyms, see also, is a...), and the entities it is assigned to."""
+        its related terms (synonyms, see also, is a...), and the "assigned_entities" it is
+        assigned to, by pages ("next_offset")."""
         try:
             check_guid(guid)
+            note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
+            offset = self._start(offset)
             doc = await self._get(f"/v2/glossary/term/{segment(guid)}")
             if not isinstance(doc, Mapping):
                 raise AtlasNotFound("atlas answered no term")
@@ -620,19 +835,20 @@ class AtlasTools:
                     if isinstance(c, Mapping)
                 ),
             )
-            shaper.bounded_list(
-                answer,
-                "assigned_entities",
-                (
-                    shaper.reference(e)
-                    for e in _list(doc.get("assignedEntities"))
-                    if isinstance(e, Mapping)
-                ),
-            )
+            assigned = [
+                shaper.reference(e)
+                for e in _list(doc.get("assignedEntities"))
+                if isinstance(e, Mapping)
+            ]
+            length = self._slice(answer, "assigned_entities", assigned, offset, "next_offset")
             if cut:
                 answer["cut"] = sorted(set(cut))
             note(entities=[guid], rows=1)
-            return self._answer(answer, ("assigned_entities",))
+            return self._bounded_page(
+                answer,
+                ("assigned_entities",),
+                (("assigned_entities", offset, length, "next_offset"),),
+            )
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
@@ -640,20 +856,25 @@ class AtlasTools:
 
     async def list_types(
         self,
-        category: Literal[
-            "entity", "classification", "enum", "struct", "relationship", "business_metadata"
+        category: Annotated[
+            Literal[
+                "entity", "classification", "enum", "struct", "relationship", "business_metadata"
+            ],
+            _arg("the category of type definitions"),
         ] = "entity",
-        name_contains: str = "",
+        name_contains: Annotated[str, _arg("keep the names that contain it, case ignored")] = "",
+        offset: Annotated[int, _arg("the first name to answer", minimum=0)] = 0,
     ) -> str:
-        """The type definitions of the catalogue by category: entity types (hive_table,
+        """The names of the type definitions of one category: entity types (hive_table,
         kafka_topic...), classifications (PII...), enums, structs, relationships, business
-        metadata. name_contains keeps the names that contain it (case ignored)."""
+        metadata, sorted, by pages ("next_offset"). Read one with get_type."""
         try:
             if category not in TYPE_CATEGORIES:
                 raise ValueError(f"category must be one of {', '.join(TYPE_CATEGORIES)}")
             if name_contains:
                 check_text(name_contains, "name_contains", 256)
-            doc = await self._get("/v2/types/typedefs/headers", {"type": category})
+            offset = self._start(offset)
+            doc = await self._get_model("/v2/types/typedefs/headers", {"type": category})
             wanted = name_contains.lower()
             names = sorted(
                 {
@@ -668,22 +889,28 @@ class AtlasTools:
                 }
             )
             answer: dict[str, Any] = {"category": category}
-            self.shaper.bounded_list(answer, "types", names)
+            length = self._slice(answer, "types", names, offset, "next_offset")
             answer.setdefault("types", [])
             if "types_cut" in answer:
                 answer["truncated"], answer["truncated_reason"] = True, "limit"
+                if not name_contains:
+                    answer["hint"] = "name_contains narrows the list to the names you look for"
             note(rows=len(answer["types"]), truncated="types_cut" in answer)
-            return self._answer(answer, ("types",))
+            return self._bounded_page(
+                answer, ("types",), (("types", offset, length, "next_offset"),)
+            )
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
-    async def get_type(self, name: str) -> str:
+    async def get_type(
+        self, name: Annotated[str, _arg("the name of the type, such as hive_table or PII")]
+    ) -> str:
         """One type definition by name: its category, description, super and sub types,
         attributes (name, type, cardinality, optional, unique), and for a classification
         the entity types it applies to, for an enum its values."""
         try:
             check_type_name(name, "name")
-            doc = await self._get(f"/v2/types/typedef/name/{segment(name)}")
+            doc = await self._get_model(f"/v2/types/typedef/name/{segment(name)}")
             if not isinstance(doc, Mapping):
                 raise AtlasNotFound("atlas answered no type")
             shaper, cut = self.shaper, list[str]()
@@ -731,7 +958,7 @@ class AtlasTools:
             note(rows=1)
             return self._answer(answer, ("attributes", "relationship_attributes"))
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
-            return error_answer(exc)
+            return error_answer(exc, HINTS_TYPE)
 
     def _attribute_def(self, attribute: Mapping[str, Any]) -> dict[str, Any]:
         """An attribute of a type definition: its names cleaned, its flags as booleans."""
@@ -773,11 +1000,15 @@ class AtlasTools:
 
     # relationship
 
-    async def get_relationship(self, guid: str) -> str:
+    async def get_relationship(
+        self,
+        guid: Annotated[str, _arg("the GUID of the relationship")],
+    ) -> str:
         """One relationship by its GUID: its type, status, the two entities it joins and its
         attributes."""
         try:
             check_guid(guid)
+            note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
             doc = await self._get(f"/v2/relationship/guid/{segment(guid)}", {"extendedInfo": False})
             relationship = doc.get("relationship") if isinstance(doc, Mapping) else None
             if not isinstance(relationship, Mapping):
@@ -807,7 +1038,7 @@ class AtlasTools:
         """The Atlas server's version, and how this MCP server reads it (identity mode, the
         Trino catalogs it maps), so that an agent knows which features to expect."""
         try:
-            doc = await self._get("/admin/version")
+            doc = await self._get_model("/admin/version")
             doc = doc if isinstance(doc, Mapping) else {}
             answer = compact(
                 {
@@ -842,6 +1073,28 @@ TITLES: dict[str, str] = {
     "get_relationship": "Read a relationship",
     "get_server_info": "Read the Atlas version",
 }
+
+
+def _nearest_first(root: str, nodes: Mapping[str, Any], relations: list[Any]) -> list[str]:
+    """The GUIDs of ``nodes``, breadth first from ``root`` along ``relations`` either way,
+    so that a cut keeps the nearest entities; the nodes no relation reaches come last, in
+    Atlas's order."""
+    near: dict[str, list[str]] = {}
+    for relation in relations:
+        if not isinstance(relation, Mapping):
+            continue
+        source, target = relation.get("fromEntityId"), relation.get("toEntityId")
+        if isinstance(source, str) and isinstance(target, str):
+            near.setdefault(source, []).append(target)
+            near.setdefault(target, []).append(source)
+    order = [root] if root in nodes else []
+    seen = set(order)
+    for current in order:  # grows as it is read: a breadth-first walk
+        for other in near.get(current, []):
+            if other in nodes and other not in seen:
+                seen.add(other)
+                order.append(other)
+    return order + [g for g in nodes if g not in seen]
 
 
 def _list(value: Any) -> list[Any]:

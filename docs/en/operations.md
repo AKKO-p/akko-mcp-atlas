@@ -88,8 +88,9 @@ SDK's loggers follow `MCP_SDK_LOG_LEVEL` (`WARNING`): at `INFO` they write each 
 at `DEBUG` each request, arguments included. Raise it for a diagnosis only; `--check` says what
 it then writes.
 
-A failure to reach Atlas logs one line, `atlas unreachable`, word for word, and an address that
-stops answering is logged once, by its position (`atlas address 2 of 2 in ATLAS_URL did not
+A failure to reach Atlas logs one line, `atlas unreachable`, word for word, at most once a
+minute: the failures in between are counted in the next one (`atlas unreachable (12 more since
+the last warning)`). An address that stops answering is logged once, by its position (`atlas address 2 of 2 in ATLAS_URL did not
 answer in time`), never by its name.
 
 ### The client's address
@@ -188,9 +189,12 @@ These endpoints exist over the HTTP transports only, on the health port (`MCP_HE
   |---|---|---|
   | `mcp_atlas_requests_total` | `outcome`: `ok`, `not_found`, `bad_request`, `refused`, `too_large`, `unavailable` | requests sent to Atlas for the tools |
   | `mcp_atlas_request_duration_seconds` | | latency of a request to Atlas, every address tried included |
+  | `mcp_atlas_failovers_total` | | requests another address of `ATLAS_URL` took over |
+  | `mcp_atlas_token_exchanges_total` | `result`: `cached`, `exchanged`, `refused`, `failed` | tokens for Atlas the `jwt` mode had |
   | `mcp_atlas_tool_calls_total` | `tool`, `outcome`: `ok`, `error`, `timeout`, `cancelled`, `refused` | tool calls, from their audit lines |
   | `mcp_atlas_tool_call_duration_seconds` | `tool` | duration of a tool call (buckets from 0.01 to 300 s) |
   | `mcp_atlas_tool_call_rows` | `tool` | items a call returned (1, 10, 100, 1000, 10000) |
+  | `mcp_atlas_tool_answers_truncated_total` | `tool`, `reason`: `limit`, `bytes` | tool answers cut, by a bound of the tool or by their size |
   | `mcp_atlas_tool_calls_in_flight` | | tool calls running in the process |
   | `mcp_atlas_request_refusals_total` | `reason` | requests refused before any tool ran, by the reason of their audit line, `request_header_timeout` included |
   | `mcp_atlas_ready_checks_total` | `result` | readiness probes, `ready` or the code |
@@ -225,7 +229,7 @@ SIGTERM and Ctrl+C cancel the calls in flight at once.
 Each replica keeps its own rate-limit buckets, its own exchanged tokens and its own JWKS cache.
 `MCP_MAX_CONCURRENT_CALLS` (32) bounds the calls of one process, `ATLAS_MAX_CONCURRENT_REQUESTS`
 (16) its requests to Atlas; one answer of Atlas is held in memory up to
-`ATLAS_MAX_RESPONSE_BYTES` (16 MiB) while it is shaped, so size the memory of a pod for the
+`ATLAS_MAX_RESPONSE_BYTES` (4 MiB) while it is shaped, so size the memory of a pod for the
 requests it runs at once.
 
 ## Upgrading

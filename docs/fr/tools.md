@@ -104,16 +104,19 @@ Il faut au moins l'un de `query`, `type_name`, `classification` et `term`.
 ```
 
 La réponse liste `entities`, chacune avec `guid`, `type`, `name`, `qualified_name`, `status`,
-`description`, `owner`, `classifications`, `terms`, `labels` et, pour une table
-qu'`ATLAS_CLUSTERS` associe, `trino_names` ; puis `count`, les entités servies, `next_offset` où commence la page suivante
-quand il peut y en avoir d'autres (après une page coupée pour tenir, là où elle a été coupée), et `approximate_count`, l'estimation par Atlas de toutes les correspondances, quand il
-en donne une.
+`description` (ses 300 premiers caractères : `get_entity` la répond entière), `owner`,
+`classifications`, `terms`, `labels` et, pour une table qu'`ATLAS_CLUSTERS` associe,
+`trino_names` ; puis `count`, les entités servies, `next_offset` où commence la page suivante
+quand il peut y en avoir d'autres (une page pleine, une page coupée pour tenir, ou une page
+courte alors que l'estimation d'Atlas en compte plus), et `approximate_count`, l'estimation par
+Atlas de toutes les correspondances, quand il en donne une. Une première page sans résultat
+ajoute un `hint` sur la façon d'élargir la recherche.
 
 ### search_dsl
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
-| `query` | chaîne | obligatoire | une requête DSL, au plus `MCP_DSL_MAX_CHARS` |
+| `query` | chaîne | obligatoire | une requête DSL, au plus `MCP_DSL_MAX_CHARS`, sans clause `limit` ni `offset` |
 | `limit` | entier | `0` | comme pour `search_entities` |
 | `offset` | entier | `0` | comme pour `search_entities` |
 
@@ -125,7 +128,10 @@ La réponse a la forme de celle de `search_entities` ; un `select` répond aussi
 `rows`, et `count` et `next_offset` suivent alors ses lignes. Chaque cellule est une valeur comme
 `get_entity` répond un attribut : un texte nettoyé et coupé (nommé dans `cut` comme
 `rows.<colonne>`), un dictionnaire écarté en `null`. Une requête qu'Atlas ne sait pas analyser répond `invalid_argument`, avec le conseil de
-vérifier les noms de types et d'attributs (`list_types`, `get_type`). Le DSL ne fait que lire :
+vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une clause `limit` ou
+`offset` hors des guillemets est refusée (`invalid_argument`) avant qu'Atlas ne soit
+interrogé : la page est donnée par les arguments, pour que `next_offset` reste juste. Le DSL ne
+fait que lire :
 Atlas n'a aucune instruction DSL qui écrit.
 
 ## entity
@@ -145,7 +151,9 @@ La réponse contient `guid`, `type`, `name`, `qualified_name`, `status`, `descri
 `created_by`, `updated_by`, `created` et `updated` (ISO 8601, UTC), `version`, `trino_names`,
 `labels`, `attributes` (les attributs scalaires), `relations` (chaque objet lié par `guid`,
 `type`, `name` et `qualified_name`, en nombre borné), `classifications`, `terms`,
-`business_metadata`, `custom_attributes` et `cut`. Les champs vides sont omis.
+`business_metadata`, `custom_attributes` et `cut`. Les champs vides sont omis. La relation
+`meanings` est omise (les mêmes termes que `terms`), tout comme `ddlQueries` (les instructions
+DDL qu'Atlas garde d'une table).
 
 ### get_entity_by_name
 
@@ -164,10 +172,14 @@ La réponse est celle de `get_entity`.
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
-| `table` | chaîne | obligatoire | le nom Trino, `catalogue.schéma.table`, le même nom complet qu'utilise akko-mcp-trino |
+| `table` | chaîne | obligatoire | le nom Trino, `catalogue.schéma.table`, le même nom complet qu'utilise akko-mcp-trino ; ou le nom seul de la table, avec `catalog` et `schema` |
+| `catalog` | chaîne | `""` | le catalogue Trino, avec `schema` et un `table` seul |
+| `schema` | chaîne | `""` | le schéma, avec `catalog` et un `table` seul |
+| `column_offset` | entier | `0` | la première colonne à répondre, pour une table plus large qu'une réponse |
 
 ```json
 {"name": "describe_catalog_table", "arguments": {"table": "hive.finance.payments"}}
+{"name": "describe_catalog_table", "arguments": {"catalog": "hive", "schema": "finance", "table": "payments"}}
 ```
 
 Le nom est mis en minuscules, comme Trino et Hive le stockent. Le catalogue est cherché dans
@@ -177,7 +189,10 @@ d'`ATLAS_TABLE_TYPES` tour à tour (`hive_table`, puis `iceberg_table`). Avec
 catalogue qui n'est pas associé répond `invalid_argument`, en conseillant `get_entity_by_name`.
 
 La réponse est celle de `get_entity`, plus `columns`, dans leur ordre, les clés de partition en
-dernier :
+dernier, `MCP_MAX_RELATIONS` à la fois : au-delà, ou au-delà de ce que tient
+`MCP_MAX_RESULT_BYTES`, `next_column_offset` dit où commence la page de colonnes suivante, et
+`columns_cut` compte celles qui restent après cette page. Le type qui contenait la dernière table
+d'un catalogue est essayé en premier pour la suivante :
 
 ```json
 {"guid": "3f6c...", "type": "hive_table", "name": "payments", "qualified_name": "finance.payments@primary",
@@ -235,9 +250,10 @@ La réponse liste `events`, du plus récent au plus ancien, chacun avec `time`, 
 {"name": "get_lineage", "arguments": {"guid": "3f6c1a52-8e0b-4b8e-9d2a-5c7e2f1b9a10", "direction": "INPUT", "depth": 2}}
 ```
 
-La réponse contient `entities` (l'entité demandée d'abord, puis celles rencontrées, processus
-compris, comme dans une recherche) et `edges`, chacune `{"from": guid, "to": guid}`. Au-delà de
-`MCP_LINEAGE_MAX_ENTITIES`, les autres sont comptées dans `entities_cut`, les arêtes vers elles
+La réponse contient `entities` (l'entité demandée d'abord, puis celles rencontrées, les plus
+proches d'abord, processus compris, comme dans une recherche) et `edges`, chacune
+`{"from": guid, "to": guid}`. Au-delà de `MCP_LINEAGE_MAX_ENTITIES`, les plus lointaines sont
+comptées dans `entities_cut`, les arêtes vers elles
 sont omises, et `truncated` est vrai avec `truncated_reason` `limit`.
 
 ## glossary
@@ -262,14 +278,17 @@ suivante quand il peut y en avoir d'autres.
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
 | `guid` | chaîne | obligatoire | le GUID du glossaire |
+| `offset` | entier | `0` | le premier terme et la première catégorie à répondre |
 
-La réponse est le glossaire avec ses `terms` et ses `categories`, chacun par `guid` et `name`.
+La réponse est le glossaire avec ses `terms` et ses `categories`, chacun par `guid` et `name`,
+`MCP_MAX_RELATIONS` à la fois : `next_offset` dit où commence la page suivante.
 
 ### get_term
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
 | `guid` | chaîne | obligatoire | le GUID du terme |
+| `offset` | entier | `0` | la première entité affectée à répondre |
 
 ```json
 {"name": "get_term", "arguments": {"guid": "c0ffee00-1111-2222-3333-444455556666"}}
@@ -279,7 +298,7 @@ La réponse contient `name`, `qualified_name`, `glossary` et `glossary_guid`,
 `short_description`, `long_description`, `abbreviation`, `usage`, `examples`, `status`,
 `related_terms` (`synonyms`, `antonyms`, `preferredTerms`, `replacementTerms`, `isA`,
 `classifies`, `seeAlso` et les autres que définit Atlas), `categories`, et `assigned_entities`,
-les entités auxquelles le terme est affecté.
+les entités auxquelles le terme est affecté, `MCP_MAX_RELATIONS` à la fois (`next_offset`).
 
 ## types
 
@@ -289,13 +308,15 @@ les entités auxquelles le terme est affecté.
 |---|---|---|---|
 | `category` | `entity`, `classification`, `enum`, `struct`, `relationship` ou `business_metadata` | `entity` | la catégorie |
 | `name_contains` | chaîne | `""` | garder les noms qui la contiennent, sans tenir compte de la casse |
+| `offset` | entier | `0` | le premier nom à répondre |
 
 ```json
 {"name": "list_types", "arguments": {"category": "classification"}}
 ```
 
-La réponse liste les noms `types`, triés ; au-delà de `MCP_MAX_RELATIONS`, `types_cut` compte les
-autres et `truncated` le dit.
+La réponse liste les noms `types`, triés, `MCP_MAX_RELATIONS` à la fois : au-delà,
+`next_offset` dit où commence la page suivante, `types_cut` compte les autres, `truncated` le
+dit, et sans `name_contains` un `hint` le conseille.
 
 ### get_type
 
@@ -308,6 +329,10 @@ La réponse contient `name`, `category`, `description`, `service_type`, `version
 s'applique), `values` (pour une énumération), `attributes` et `relationship_attributes` (nom,
 type, cardinalité, optionnel, unique, indexable), et pour un type de relation `endDef1` et
 `endDef2`.
+
+Les définitions de types (`list_types`, `get_type`) et la version d'Atlas (`get_server_info`) ne
+changent qu'avec le modèle du catalogue : elles sont gardées 5 minutes pour chaque utilisateur
+que voit Atlas, les 256 dernières réponses en tout. Un échec n'est jamais gardé.
 
 ## relationship
 
@@ -346,7 +371,7 @@ qu'`ATLAS_CLUSTERS` associe) et `table_types`.
 | un texte | `MCP_TEXT_CHARS` | 2000 caractères |
 | un dictionnaire de noms d'une réponse | (fixe) | 200 entrées |
 | une réponse | `MCP_MAX_RESULT_BYTES` | 262144 octets |
-| une réponse d'Atlas, lue | `ATLAS_MAX_RESPONSE_BYTES` | 16 Mio |
+| une réponse d'Atlas, lue | `ATLAS_MAX_RESPONSE_BYTES` | 4 Mio |
 | un appel | `MCP_CALL_TIMEOUT_SECONDS` | 60 s |
 
 Quand une réponse dépasse `MCP_MAX_RESULT_BYTES`, ses listes perdent des éléments par la fin,
@@ -379,6 +404,10 @@ pile d'appels. Le `kind` dit ce qu'un agent peut faire :
 | `rate_limited` | l'appelant ou son application a dépassé son débit (avec `hint` et `retry_after_seconds`) | attendre ce délai |
 | `audit_unavailable` | `MCP_AUDIT_REQUIRED=true` et l'audit ne peut pas être écrit | réessayer plus tard |
 | `other` | tout le reste ; le message ne nomme que le type de l'échec | le signaler avec l'id de requête |
+
+Là où une étape suivante aide, l'erreur ajoute un `hint` : `not_found` de `get_entity` ou de
+`get_lineage` renvoie vers `search_entities`, de `get_type` vers `list_types`, de
+`describe_catalog_table` et `get_entity_by_name` vers une recherche.
 
 La ligne d'audit garde un code, jamais le message : le code d'erreur d'Atlas quand il en a donné
 un (`ATLAS-404-00-005`), sinon la classe de l'erreur ([Audit](audit.md#un-appel-doutil)).

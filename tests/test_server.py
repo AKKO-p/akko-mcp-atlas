@@ -345,7 +345,10 @@ def test_the_binding_and_the_spans_are_added_to_the_sdk_middleware(monkeypatch):
     marker = object()
     monkeypatch.setattr(spans, "server_spans", lambda mode, transport: marker)
     observed = []
-    metrics = SimpleNamespace(atlas_request=lambda outcome, seconds: observed.append(outcome))
+    metrics = SimpleNamespace(
+        atlas_request=lambda outcome, seconds: observed.append(outcome),
+        failed_over=lambda: observed.append("failover"),
+    )
     gate = CallGate(4)
     mcp, _ = _build(core_config(otel="on"), mcp_factory=_real, metrics=metrics, gate=gate)
     assert mcp.middleware[-1] is marker and callable(mcp.middleware[-2])

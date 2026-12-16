@@ -11,6 +11,8 @@
 
 **English** · [Français](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/README.fr.md)
 
+<!-- mcp-name: io.github.AKKO-p/akko-mcp-atlas -->
+
 **Give your AI agents read-only access to the Apache Atlas catalogue, with each user's own rights.**
 
 akko-mcp-atlas is an [MCP](https://modelcontextprotocol.io) server for the Apache Atlas data
