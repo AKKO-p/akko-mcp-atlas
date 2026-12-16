@@ -65,6 +65,11 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   loopback address.
 - A redirect whose location has its own query keeps the caller's `doAs`.
 - The labels, header classifications and lists of a type definition are bounded.
+- The documentation lists as tested only what ran against a real Atlas, names the Knox topology
+  for API clients (`cdp-proxy-api` on Cloudera CDP, never the SSO one) and Atlas's TLS port on
+  CDP (31443), says which address `atlas.proxyuser.<name>.hosts` must hold from Kubernetes, and
+  shows how to mirror a release into an internal registry and verify it without internet. The
+  design notes no longer compare the server with another project.
 
 ## [0.1.0] - 2026-12-16
 

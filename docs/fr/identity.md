@@ -117,6 +117,15 @@ atlas.proxyuser.mcp-atlas.users=*
 atlas.proxyuser.mcp-atlas.groups=analysts
 ```
 
+`hosts` est comparé à l'adresse d'où Atlas voit venir la requête, et c'est rarement celle du pod.
+Sur Kubernetes ou OpenShift, une requête qui sort du cluster porte en général l'adresse du nœud
+où tourne le pod (traduction d'adresse source), ou l'adresse de sortie du cluster quand une IP
+de sortie (egress IP) ou une passerelle de sortie est posée ; un proxy ou un Knox entre les deux
+montre sa propre adresse. Demandez à l'équipe réseau quelle adresse sort du cluster, ou lisez-la
+dans le journal d'accès d'Atlas après une requête, et inscrivez cette adresse (celles de tous les
+nœuds sans IP de sortie). Un `doAs` refusé depuis certains pods seulement est un nœud absent de
+`hosts`.
+
 Restreignez `hosts` aux adresses d'où le serveur tourne, et `users` ou `groups` aux utilisateurs
 au nom desquels les agents peuvent agir. Atlas n'honore `doAs` que sur une requête authentifiée
 par Kerberos, d'après son code ; vérifiez sur votre cluster cible qu'une requête sous le principal

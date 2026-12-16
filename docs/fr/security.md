@@ -200,6 +200,48 @@ Un paquet Python, depuis la version : `cosign verify-blob --bundle <fichier>.sig
 la même identité et le même émetteur. Sans cosign, `gh attestation verify oci://<image> --repo
 AKKO-p/akko-mcp-atlas` vérifie la provenance avec un compte GitHub.
 
+### Recopier une release dans un registre interne
+
+Un cluster qui ne joint ni GHCR ni Docker Hub tire depuis un registre de son réseau. La copie doit
+garder l'empreinte de l'image, toutes les plateformes de son index et ce qui lui est attaché. La
+signature, le SBOM et la provenance sont rangés comme referrers OCI de l'image (cosign 3), pas
+comme des tags. Copiez-les avec l'image, puis vérifiez dans le registre interne, d'où rien ne
+peut joindre Sigstore :
+
+```bash
+VERSION=X.Y.Z
+DIGEST=sha256:...                              # l'empreinte de l'image de la release (index)
+SRC=ghcr.io/akko-p/akko-mcp-atlas@$DIGEST
+DST=registry.internal.example/mirror/akko-mcp-atlas
+# 1. L'image, ses plateformes et ses referrers, empreintes gardées (ORAS 1.3).
+oras cp -r "$SRC" "$DST:$VERSION"
+# 2. Une fois, là où internet est joignable : la racine de confiance de Sigstore, puis porter le
+#    fichier à l'intérieur.
+cosign initialize && cp ~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json .
+# 3. Dans le réseau : les mêmes contrôles que plus haut, contre le miroir et la racine seuls.
+IDENTITY=https://github.com/AKKO-p/akko-mcp-atlas/.github/workflows/release.yml@refs/tags/v$VERSION
+ISSUER=https://token.actions.githubusercontent.com
+cosign verify --trusted-root trusted_root.json --certificate-identity "$IDENTITY" \
+  --certificate-oidc-issuer "$ISSUER" "$DST@$DIGEST"
+cosign verify-attestation --type slsaprovenance1 --trusted-root trusted_root.json \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$DST@$DIGEST" > /dev/null
+```
+
+Ce que copie chaque outil :
+- `oras cp -r` copie l'index, ses plateformes et les referrers.
+- `skopeo copy --all --preserve-digests` copie l'image et toutes ses plateformes avec leurs
+  empreintes, mais pas les referrers. Faites-le suivre d'`oras cp -r` si votre recopie repose sur
+  skopeo.
+- `cosign copy` (3.1) n'a pas emporté ces referrers lors de notre essai. La vérification de la
+  copie a échoué avec `no signatures found`.
+
+L'entrée du journal de transparence voyage dans la signature. `cosign verify` la contrôle avec
+les clés de la racine de confiance, sans joindre Rekor. Récupérez de nouveau la racine avant
+chaque nouvelle release recopiée : un fichier antérieur à un renouvellement des clés de Sigstore
+peut ne pas vérifier une signature plus récente.
+Déployez par empreinte (`image.digest` dans la chart), afin que le cluster exécute exactement ce
+qui a été vérifié.
+
 ## Signaler une vulnérabilité
 
 Signalez-la en privé, par un avis de sécurité GitHub ou par courriel à **security@akko-ai.com**,
