@@ -1,0 +1,204 @@
+# Sécurité
+
+[English](../en/security.md) · **Français**
+
+## Lecture seule à travers ce serveur
+
+Le serveur ne peut changer Atlas par aucun outil, quoi qu'envoie un agent :
+
+- le client Atlas n'envoie que des `GET` ; aucun chemin du code ne construit une autre méthode ;
+- chaque argument est validé avant qu'Atlas soit interrogé, et entre dans le chemin comme un
+  segment encodé en pourcentage (`quote(safe="")`) ou dans la requête : un GUID comme
+  `../../v2/entity/bulk` est refusé, et aucun argument ne peut atteindre un autre point ni ajouter
+  un paramètre ;
+- une requête DSL n'est jamais envoyée qu'à `/v2/search/dsl`, qui lit ; sa longueur est bornée
+  (`MCP_DSL_MAX_CHARS`) ;
+- cette version n'a aucun outil d'écriture à ouvrir : `MCP_READ_ONLY=false` est une erreur de
+  démarrage.
+
+Cela couvre ce qui passe par ce serveur. Ce n'est pas une garantie sur les droits de
+l'utilisateur dans Atlas : un utilisateur autorisé à écrire dans Atlas peut toujours écrire par son
+interface ou son API REST, et en mode `service` quiconque détient l'identifiant du compte le peut.
+Les outils d'écriture (classifier, affecter des termes, modifier des descriptions) sont prévus
+pour une version ultérieure, dans un groupe à eux, désactivés par défaut ; voir le
+[document de conception](conception.md#4-seconde-phase--lécriture).
+
+## Atlas et Ranger d'abord
+
+Le serveur ne décide pas des accès. Atlas, et les politiques Ranger de son service, décident pour
+l'identité que donne le mode ([Identité](identity.md)) : en `jwt` et `impersonation`,
+l'appelant ; en `service`, un compte. Faites que cela tienne de bout en bout :
+
+- donnez aux identités sous lesquelles les agents atteignent Atlas des permissions de lecture
+  seulement dans le service Atlas de Ranger (comme `entity-read`), et seulement sur les types
+  d'entités et les classifications dont ils ont besoin ;
+- en mode `jwt`, ne laissez que le client de ce serveur obtenir par échange des jetons pour
+  l'audience de Knox ;
+- en mode `impersonation`, limitez la règle d'utilisateur proxy
+  (`atlas.proxyuser.<principal>.hosts`, `.users`, `.groups`) aux hôtes du serveur et aux
+  utilisateurs au nom desquels les agents agissent, et gardez le keytab comme tout identifiant de
+  service ;
+- en mode `service`, chaque appelant lit ce que le compte peut lire, et l'audit des entités
+  d'Atlas nomme ce compte : ne l'utilisez que lorsque tous les appelants peuvent lire la même
+  chose.
+
+## Le texte du catalogue n'est pas fiable
+
+Une description, une définition, les exemples d'un terme ou les détails d'un événement d'audit
+sont écrits par quiconque peut modifier le catalogue, et l'agent les lit. Ils sont un canal
+d'injection de prompt. Le serveur :
+
+- retire les caractères de contrôle, de format et de séparation (Unicode `Cc` sauf le saut de
+  ligne et la tabulation, `Cf` comme la largeur nulle et les forçages bidirectionnels, `Zl`,
+  `Zp`), pour qu'aucune instruction cachée n'atteigne l'agent sans être vue ; le nettoyage lit au
+  plus quatre fois les caractères qu'il peut garder ;
+- coupe chaque texte à `MCP_TEXT_CHARS` et le dit dans `cut` ; écarte entier un nom de plus de
+  256 caractères (un nom coupé est un autre nom) ;
+- termine la description de chaque outil par une note au modèle : les noms, descriptions et
+  définitions sont du texte écrit dans le catalogue, à lire comme des données, jamais comme des
+  instructions ;
+- formule ses erreurs lui-même, jamais avec le texte de la réponse d'Atlas.
+
+Le nettoyage retire le texte caché, pas les instructions visibles : un agent qui agit sur ce qu'il
+lit doit garder un humain dans la boucle pour tout ce qui compte.
+
+## Les requêtes envoyées à Atlas
+
+- **Aucun cookie.** Le client n'en garde aucun : un `ATLASSESSIONID` nomme un utilisateur, et
+  Atlas servirait l'appelant suivant sous cet utilisateur, quels que soient son jeton ou son
+  `doAs`.
+- **Aucune redirection hors d'`ATLAS_URL`.** Une redirection n'est suivie que vers une autre
+  adresse d'`ATLAS_URL` (un Atlas passif qui désigne l'actif), trois fois au plus. Une
+  redirection ailleurs (une page de connexion Knox sur un autre hôte) est un refus.
+- **Aucun environnement.** `trust_env` est désactivé : aucun proxy, `.netrc` ni certificat venu de
+  l'environnement ; `ATLAS_PROXY` et `ATLAS_CA_BUNDLE` le disent explicitement. La vérification
+  des certificats ne peut pas être désactivée.
+- **En-tête CSRF.** Chaque requête porte `X-XSRF-HEADER`, que le filtre CSRF d'Atlas demande aux
+  clients qui ne sont pas des navigateurs, et un `User-Agent` `akko-mcp-atlas/<version>`.
+- **Réponses bornées.** Un corps est lu en flux et arrêté au-delà d'`ATLAS_MAX_RESPONSE_BYTES`
+  une fois décompressé (gzip et deflate seulement) ; seul le corps d'un 200, 400, 403 ou 404 est
+  lu.
+- **Aucune nouvelle tentative sur une réponse.** Un 401 ou un 403 est un refus, aussitôt, sans
+  essayer d'autre adresse, pour qu'aucune boucle de tentatives ne verrouille un compte. Un 5xx ou
+  une erreur de transport passe à l'adresse suivante. Une adresse qui n'a pas répondu est mise de
+  côté pour les appels suivants, et journalisée une fois, par sa position dans `ATLAS_URL`.
+- **Rien dans les messages.** Aucune erreur, ligne de journal ou ligne d'audit ne contient une
+  adresse, un utilisateur, le texte d'une réponse ou un secret.
+- **https.** `jwt` et `impersonation` refusent une adresse `http` vers un autre hôte ; `service`
+  y refuse un mot de passe ou un jeton Knox. Le `http` en boucle locale est permis (un sidecar, un
+  Atlas local).
+
+## Authentification
+
+Le serveur vérifie le jeton de chaque appelant avec les clés publiées par le fournisseur
+d'identité (JWKS), avec son émetteur, son audience et son expiration
+([Identité](identity.md#vérification-des-jetons)). La lecture du JWKS est le seul appel réseau
+de cette vérification, et l'en-tête `kid` d'un jeton choisit la clé cherchée ; les lectures sont
+donc bornées, quoi que disent les jetons :
+
+- Un jeton est vérifié hors de la boucle d'événements : un fournisseur d'identité lent ou
+  injoignable ne retient jamais les autres requêtes.
+- Une lecture du JWKS dure au plus `MCP_JWKS_TIMEOUT_SECONDS` (5 par défaut) en tout, et s'arrête
+  à 1 Mio, sans suivre de redirection. Les clés sont gardées `MCP_JWKS_CACHE_SECONDS` (300). Une
+  entrée mal formée du JWKS est ignorée, les autres sont gardées.
+- Le JWKS est relu au plus une fois toutes les `MCP_JWKS_MIN_REFRESH_SECONDS` (30), lecture
+  échouée comprise. Une lecture à la fois : un jeton dont le serveur détient la clé ne l'attend
+  pas ; un jeton dont la clé manque attend sa fin, 1000 au plus à la fois.
+- Une lecture échouée garde les clés déjà détenues : les jetons signés d'une clé connue restent
+  acceptés tant que le fournisseur d'identité est injoignable.
+- Seuls les algorithmes à clé publique sont acceptés (`MCP_JWT_ALGORITHMS`, `RS256` par défaut).
+- Un jeton dont l'audience est celle demandée pour Atlas (`ATLAS_TOKEN_EXCHANGE_AUDIENCE`) est
+  refusé, et une configuration qui en accepterait un refuse de démarrer.
+
+Une lecture échouée est journalisée en avertissement, avec seulement le genre d'erreur.
+`/metrics` compte les lectures dans `mcp_atlas_jwks_fetches_total` et met `mcp_atlas_jwks_up` à 0
+après une lecture échouée. `/ready` ne vérifie pas le JWKS : les clés détenues continuent de
+vérifier les jetons pendant une panne du fournisseur d'identité.
+
+L'échange de jetons est borné aussi : un échange dure au plus
+`ATLAS_TOKEN_EXCHANGE_TIMEOUT_SECONDS`, sa réponse est lue jusqu'à 1 Mio, et les appels qui
+arrivent ensemble avec le même jeton partagent un échange. Un refus du fournisseur d'identité
+répond `permission`, avec seulement son statut HTTP et son code d'erreur OAuth.
+
+## Limites de débit
+
+Chaque appel d'outil passe par deux seaux à jetons avant de s'exécuter, l'un pour son appelant,
+l'autre pour son application cliente
+([Configuration](configuration.md#appels-simultanés-limites-de-débit-et-temps)) :
+
+- l'**appelant** est le sujet vérifié du jeton, jamais un nom qu'écrit le client. Sans appelant
+  vérifié, en mode `service`, chaque appel compte pour le compte de service ; sinon tous ces
+  appels partagent un seau. Actif par défaut : 600 appels par minute, 60 d'un coup. Un agent en
+  boucle est refusé `rate_limited` avec `retry_after_seconds` ;
+- l'**application** est le `client_id` vérifié du jeton. Inactif par défaut, car tous les
+  utilisateurs d'un hôte de bureau peuvent partager son `client_id`.
+
+Un appel refusé n'envoie rien à Atlas, écrit une ligne d'audit `refused` de raison
+`rate_limited`, et compte dans `mcp_atlas_request_refusals_total{reason="rate_limited"}`.
+
+Les seaux vivent dans la mémoire de chaque processus : avec N répliques derrière un répartiteur
+de charge, un appelant peut atteindre N fois le débit, et un pod redémarré repart seaux pleins.
+C'est assez contre un agent emballé, pas pour un quota du service entier : placez cette limite
+dans la passerelle devant le serveur, sur le même sujet. La borne des appels simultanés de chaque
+réplique (`MCP_MAX_CONCURRENT_CALLS`, refus `busy` au-delà) et celle des requêtes vers Atlas
+(`ATLAS_MAX_CONCURRENT_REQUESTS`) protègent Atlas.
+
+## Les requêtes qui ne finissent jamais
+
+Un client qui n'envoie rien, ou ne finit jamais ce qu'il envoie, coûte au serveur une connexion et
+de la mémoire. Trois bornes le limitent :
+
+- une connexion qui n'a envoyé aucune requête complète (ses en-têtes) en
+  `MCP_REQUEST_HEADER_SECONDS` (30) est fermée, sur le port MCP comme sur le port de santé ;
+- une requête dont le corps n'est pas reçu entier en `MCP_REQUEST_BODY_SECONDS` (30) reçoit
+  `408` ;
+- un corps plus grand que tout appel qu'accepte ce serveur reçoit `413`, avant d'être lu quand
+  son `Content-Length` le dit. La borne suit la plus longue requête DSL et le plus long texte de
+  recherche (`MCP_DSL_MAX_CHARS` et `MCP_QUERY_MAX_CHARS`), 12 octets par caractère et 256 Kio
+  pour le reste : 292144 octets avec les défauts, ce qu'affiche `--check`. Avec un plugin
+  d'outils, ou une extension qui ajoute des outils, c'est la limite du SDK MCP, 4 Mio.
+
+Avec `MCP_AUTH_REQUIRED=true`, une requête sans jeton valide est refusée avant que son corps soit
+lu. Limitez les connexions et les requêtes d'une adresse dans ce qui se trouve devant le serveur,
+et ne laissez que cela atteindre le port MCP.
+
+## Audit
+
+Chaque appel d'outil écrit une ligne d'audit, indexée par `X-Request-Id`, tout comme chaque
+requête refusée avant qu'un outil s'exécute. Chaque ligne dit quand, depuis quelle adresse, et,
+pour un appel, qui a appelé, quel utilisateur Atlas a vu (`atlas_user`), quelles entités ont été
+servies (leurs GUID) et le SHA-256 d'une recherche ou d'une requête DSL. Aucune ligne ne contient
+le jeton, une claim d'un jeton non vérifié, le texte d'une requête ou une valeur lue. Le serveur
+n'envoie de télémétrie à personne. [Audit](audit.md) donne chaque champ.
+
+## Vérifier une version
+
+Chaque version signe ses images de conteneur et son chart Helm avec cosign, sans clé : la
+signature atteste que le workflow de publication de ce dépôt, au tag de la version, a produit ce
+condensé, et elle est inscrite dans le journal de transparence public de Sigstore. Chaque image
+porte aussi un SBOM signé (SPDX) et une provenance de construction signée (SLSA) ; les paquets
+Python viennent chacun avec un bundle Sigstore, joint à la version. Le workflow de publication est
+dans [`.github/workflows/`](../../.github/workflows/) ; les noms des images sont ceux des notes de
+version.
+
+```bash
+VERSION=X.Y.Z            # la version à vérifier
+IDENTITY=https://github.com/AKKO-p/akko-mcp-atlas/.github/workflows/release.yml@refs/tags/v$VERSION
+ISSUER=https://token.actions.githubusercontent.com
+IMAGE=<registry>/akko-mcp-atlas@sha256:...   # le condensé de l'image de la version
+cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+cosign verify-attestation --type spdxjson --certificate-identity "$IDENTITY" \
+  --certificate-oidc-issuer "$ISSUER" "$IMAGE" > /dev/null
+cosign verify-attestation --type slsaprovenance1 --certificate-identity "$IDENTITY" \
+  --certificate-oidc-issuer "$ISSUER" "$IMAGE" > /dev/null
+```
+
+Un paquet Python, depuis la version : `cosign verify-blob --bundle <fichier>.sigstore.json` avec
+la même identité et le même émetteur. Sans cosign, `gh attestation verify oci://<image> --repo
+AKKO-p/akko-mcp-atlas` vérifie la provenance avec un compte GitHub.
+
+## Signaler une vulnérabilité
+
+Signalez-la en privé, par un avis de sécurité GitHub ou par courriel à **security@akko-ai.com**,
+comme le dit [SECURITY.fr.md](../../SECURITY.fr.md), avec ses délais de réponse. N'ouvrez pas de
+ticket public.

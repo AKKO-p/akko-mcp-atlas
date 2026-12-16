@@ -1,0 +1,43 @@
+# Production: several replicas that any client can reach (streamable HTTP without a session, the
+# default), scaled on CPU between 2 and 6, spread over nodes and zones, a disruption budget, JSON
+# logs, and a clean stop (the grace period is computed).
+atlas:
+  urls: [https://atlas.example.internal:21443]
+  tokenExchange:
+    url: https://idp.example.internal/realms/data/protocol/openid-connect/token
+    clientId: akko-mcp-atlas
+    audience: atlas
+auth:
+  jwksUrl: https://idp.example.internal/realms/data/protocol/openid-connect/certs
+  issuer: https://idp.example.internal/realms/data
+  audience: akko-mcp-atlas
+existingSecret:
+  name: mcp-atlas-credentials
+server:
+  logFormat: json
+  auditRequired: true
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+podAntiAffinity: soft
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: akko-mcp-atlas
+        app.kubernetes.io/component: server
+        app.kubernetes.io/instance: mcp   # the release name

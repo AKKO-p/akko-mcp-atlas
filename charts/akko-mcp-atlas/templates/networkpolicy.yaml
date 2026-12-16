@@ -1,0 +1,102 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "mcp-atlas.fullname" . }}
+  labels:
+    {{- include "mcp-atlas.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "mcp-atlas.serverSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    {{- $mcpPeers := $np.ingress.from }}
+    {{- if and .Values.route.enabled $np.ingress.openshiftRouter }}
+    {{- $mcpPeers = concat $mcpPeers (list
+      (dict "namespaceSelector" (dict "matchLabels" (dict "policy-group.network.openshift.io/ingress" "")))
+      (dict "namespaceSelector" (dict "matchLabels" (dict "network.openshift.io/policy-group" "ingress")))) }}
+    {{- end }}
+    {{- if $mcpPeers }}
+    # The MCP port, from the ingress controller or the router only.
+    - from:
+        {{- toYaml $mcpPeers | nindent 8 }}
+      ports:
+        - port: {{ .Values.ports.mcp }}
+          protocol: TCP
+    {{- end }}
+    # The health port, from the release's helm test and the metrics peers.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "mcp-atlas.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: test
+        {{- with $np.metrics.from }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - port: {{ .Values.ports.health }}
+          protocol: TCP
+  egress:
+    - to:
+        {{- toYaml $np.egress.dns.to | nindent 8 }}
+      ports:
+        {{- toYaml $np.egress.dns.ports | nindent 8 }}
+    # Atlas, or the Knox gateway in front of it.
+    - to:
+        {{- toYaml $np.egress.atlas.to | nindent 8 }}
+      ports:
+        {{- toYaml $np.egress.atlas.ports | nindent 8 }}
+    {{- if $np.egress.identityProvider.to }}
+    # The identity provider: the JWKS and the token endpoint.
+    - to:
+        {{- toYaml $np.egress.identityProvider.to | nindent 8 }}
+      ports:
+        {{- toYaml $np.egress.identityProvider.ports | nindent 8 }}
+    {{- end }}
+    {{- if and (include "mcp-atlas.kerberosEnabled" .) $np.egress.kdc.to }}
+    # The KDC, for the server's own Kerberos account.
+    - to:
+        {{- toYaml $np.egress.kdc.to | nindent 8 }}
+      ports:
+        {{- toYaml $np.egress.kdc.ports | nindent 8 }}
+    {{- end }}
+    {{- with $np.egress.extra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled .Values.tests.enabled }}
+{{- $np := .Values.networkPolicy }}
+---
+# The helm test pod: egress to the cluster DNS and to the server's health port only, so that the
+# test passes in a namespace that denies egress by default. Its --check reads the configuration
+# and never reaches Atlas.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "mcp-atlas.fullname" . | trunc 58 | trimSuffix "-" }}-test
+  labels:
+    {{- include "mcp-atlas.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "mcp-atlas.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: test
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- toYaml $np.egress.dns.to | nindent 8 }}
+      ports:
+        {{- toYaml $np.egress.dns.ports | nindent 8 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "mcp-atlas.serverSelectorLabels" . | nindent 14 }}
+      ports:
+        - port: {{ .Values.ports.health }}
+          protocol: TCP
+{{- end }}

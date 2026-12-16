@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not behave as documented.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: { label: akko-mcp-atlas version, placeholder: "akko-mcp-atlas --version" }
+    validations: { required: true }
+  - type: input
+    id: atlas
+    attributes: { label: Atlas version, gateway and policy engine, placeholder: "e.g. Atlas 2.3.0 behind Knox, Ranger" }
+    validations: { required: true }
+  - type: dropdown
+    id: mode
+    attributes: { label: Identity mode, options: [jwt, impersonation, service] }
+    validations: { required: true }
+  - type: dropdown
+    id: transport
+    attributes: { label: Transport, options: [streamable-http, sse, stdio] }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "Include the X-Reason header and the request id when a request was refused. Never paste a token, a password or a keytab." }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: What you expected }
+  - type: textarea
+    id: config
+    attributes: { label: Effective configuration, description: "Output of `akko-mcp-atlas --check` (it prints no secret and no address).", render: text }

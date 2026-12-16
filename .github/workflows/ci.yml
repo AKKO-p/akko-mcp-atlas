@@ -1,0 +1,290 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+# Read-only by default; no job of the checks writes.
+permissions:
+  contents: read
+jobs:
+  versions:
+    # The Python versions and image platforms, from scripts/lock.sh, the one place they are set.
+    name: versions
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.lock.outputs.python }}
+      pythons: ${{ steps.lock.outputs.pythons }}
+      platforms: ${{ steps.lock.outputs.platforms }}
+      glibc: ${{ steps.lock.outputs.glibc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: lock
+        run: bash scripts/lock.sh outputs >> "$GITHUB_OUTPUT"
+  locks:
+    # The locks match their sources (compiled again, hashes included, nothing may change), the
+    # image lock resolves to wheels for every platform of the image, and the Dependabot file is
+    # valid. The kerberos lock builds gssapi's metadata against the system's MIT Kerberos.
+    name: locks
+    runs-on: ubuntu-24.04
+    needs: versions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ needs.versions.outputs.python }}
+      - run: |
+          sudo apt-get update -qq -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends libkrb5-dev
+      - run: pip install --require-hashes -r requirements/build.txt -r requirements/dev.txt
+      - name: the locks are fresh
+        run: bash scripts/lock.sh check
+      - name: the image lock resolves for every platform
+        run: bash scripts/lock.sh verify
+      - name: the Dependabot file is valid
+        run: check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
+  test:
+    name: test (python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    needs: versions
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(needs.versions.outputs.pythons) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      # The tools and every dependency from the locks, with their hashes; the package itself from
+      # this commit, without dependencies, built by the locked backend.
+      - run: |
+          pip install --require-hashes -r requirements/build.txt -r requirements/dev.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip check
+      - name: lint and format (ruff)
+        run: |
+          ruff check akko_mcp_atlas tests examples integration
+          ruff format --check akko_mcp_atlas tests examples integration
+      - name: every public name is documented (ruff D)
+        run: ruff check akko_mcp_atlas --select D100,D101,D102,D103,D105,D107
+      - name: types (mypy)
+        run: mypy akko_mcp_atlas
+      - name: known vulnerabilities in the locked dependencies (pip-audit)
+        run: |
+          pip-audit --disable-pip --require-hashes -r requirements/image.txt -r requirements/build.txt \
+            -r requirements/release.txt -r requirements/dev.txt -r requirements/kerberos.txt
+      - name: tests (100 % line and branch coverage)
+        run: python -m pytest -q
+      - name: sdist and wheel build and are valid
+        run: python -m build --no-isolation && twine check dist/*
+      - name: the tests pass from the sdist
+        run: |
+          mkdir /tmp/sdist && tar -xzf dist/*.tar.gz -C /tmp/sdist
+          cd /tmp/sdist/akko_mcp_atlas-* && python -m pytest -q -p no:cacheprovider
+      - name: licenses of what the package installs (no GPL, AGPL or Collate Community License)
+        # In an environment of their own, holding what the image installs (its lock, the package
+        # and its kerberos extra), so that the test and release tools do not count. The first
+        # list matches within a license name, the second matches SPDX identifiers exactly, so
+        # that the LGPL is not taken for the GPL. A choice between licenses ("MIT OR
+        # GPL-2.0-only") passes: the permissive one applies.
+        run: |
+          python -m venv /tmp/licenses
+          /tmp/licenses/bin/pip install --only-binary=:all: --require-hashes -r requirements/image.txt
+          /tmp/licenses/bin/pip install --no-deps ./dist/*.whl
+          /tmp/licenses/bin/pip check
+          sudo apt-get update -qq -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends libkrb5-dev
+          pip wheel --no-deps --no-build-isolation --require-hashes \
+            -r requirements/kerberos.txt -w /tmp/kerberos
+          /tmp/licenses/bin/pip install --no-index --find-links /tmp/kerberos --find-links dist \
+            "akko-mcp-atlas[kerberos]"
+          /tmp/licenses/bin/pip check
+          pip-licenses --python /tmp/licenses/bin/python --packages pyspnego gssapi krb5
+          pip-licenses --python /tmp/licenses/bin/python --partial-match --fail-on "GNU General Public License;GNU Affero General Public License;AGPL;Collate Community License"
+          pip-licenses --python /tmp/licenses/bin/python --fail-on "GPL;GPLv2;GPLv2+;GPLv3;GPLv3+;GPL-2.0;GPL-2.0+;GPL-3.0;GPL-3.0+;GPL-2.0-only;GPL-2.0-or-later;GPL-3.0-only;GPL-3.0-or-later"
+  ranges:
+    # The ranges of pyproject.toml hold: the tests at the lowest versions they allow, and at the
+    # highest.
+    name: dependency ranges (${{ matrix.resolution }})
+    runs-on: ubuntu-latest
+    needs: versions
+    strategy:
+      fail-fast: false
+      matrix:
+        resolution: [lowest-direct, highest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ needs.versions.outputs.python }}
+      # uv and the test tools at the versions of requirements/dev.txt; the package's dependencies
+      # at the versions its ranges allow.
+      - run: pip install --require-hashes -r requirements/build.txt -r requirements/dev.txt
+      - run: uv venv && uv pip install --resolution ${{ matrix.resolution }} -e ".[otel]" $(bash scripts/lock.sh pins pytest pytest-cov pyspnego)
+      - name: tests at the ${{ matrix.resolution }} versions of every dependency
+        run: .venv/bin/python -m pytest -q
+  image:
+    # The image builds, runs as uid 10001, prints its version, checks a Kerberos configuration
+    # (the libraries load) and starts read-only with every capability dropped.
+    name: container image builds
+    runs-on: ubuntu-latest
+    needs: [versions, test]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: akko-mcp-atlas:ci
+          build-args: BUILD_COMMIT=${{ github.sha }}
+      - name: the image's glibc is the one the lock's wheels are verified for
+        run: |
+          glibc=$(docker run --rm akko-mcp-atlas:ci ldd --version | head -1 | awk '{print $NF}')
+          echo "image glibc $glibc, scripts/lock.sh ${{ needs.versions.outputs.glibc }}"
+          test "$glibc" = "${{ needs.versions.outputs.glibc }}"
+      - name: the image prints its version, its commit, and checks a Kerberos configuration
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          test "$(docker run --rm akko-mcp-atlas:ci akko-mcp-atlas --version)" = "akko-mcp-atlas $version"
+          test "$(docker run --rm akko-mcp-atlas:ci id -u)" = 10001
+          docker run --rm akko-mcp-atlas:ci python -I -c \
+            "import akko_mcp_atlas.lifecycle as l; assert l.BUILD_FILE.read_text() == '${{ github.sha }}'"
+          keytab=$(mktemp) && chmod 644 "$keytab" && settings=$(mktemp)
+          printf '%s\n' ATLAS_IDENTITY_MODE=service MCP_AUTH_ENABLED=false MCP_AUTH_REQUIRED=false \
+            ATLAS_URL=https://atlas.invalid:21443 ATLAS_AUTH=kerberos 'ATLAS_CLUSTERS={"lake":"primary"}' \
+            ATLAS_PRINCIPAL=mcp-reader@EXAMPLE.ORG ATLAS_KEYTAB=/tmp/mcp.keytab > "$settings"
+          docker run --rm -v "$keytab:/tmp/mcp.keytab:ro" --env-file="$settings" akko-mcp-atlas:ci akko-mcp-atlas --check
+      - name: the image starts read-only, without capabilities, and answers /health
+        run: |
+          plain=$(mktemp)
+          printf '%s\n' ATLAS_IDENTITY_MODE=service MCP_AUTH_ENABLED=false MCP_AUTH_REQUIRED=false \
+            ATLAS_URL=http://127.0.0.1:21000 ATLAS_USER=admin ATLAS_PASSWORD=not-a-secret > "$plain"
+          docker run -d --name ro --read-only --tmpfs /tmp --cap-drop=ALL \
+            --security-opt no-new-privileges --env-file="$plain" akko-mcp-atlas:ci
+          health='import urllib.request; urllib.request.urlopen("http://127.0.0.1:3001/health")'
+          for _ in $(seq 30); do docker exec ro python -I -c "$health" && break; sleep 1; done
+          docker exec ro python -I -c "$health" || { docker logs ro; exit 1; }
+          docker rm -f ro
+  image-ubi9:
+    # The UBI 9 image (Dockerfile.ubi9): the wheelhouse from the locks, then the build with no
+    # network, then its version, the Kerberos check, and a start as an arbitrary user of group 0
+    # on a read-only root file system, as OpenShift's restricted-v2 SCC runs it.
+    name: container image builds (UBI 9, no network)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - name: the wheelhouse, from the locks, in the build stage's base image
+        run: bash scripts/wheelhouse.sh
+      - name: the image builds with no network
+        run: docker buildx build --network=none --load -f Dockerfile.ubi9 -t akko-mcp-atlas:ci-ubi9 .
+      - name: the image prints its version, checks Kerberos and starts read-only as any user
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          test "$(docker run --rm akko-mcp-atlas:ci-ubi9 akko-mcp-atlas --version)" = "akko-mcp-atlas $version"
+          keytab=$(mktemp) && chmod 644 "$keytab" && settings=$(mktemp)
+          printf '%s\n' ATLAS_IDENTITY_MODE=service MCP_AUTH_ENABLED=false MCP_AUTH_REQUIRED=false \
+            ATLAS_URL=https://atlas.invalid:21443 ATLAS_AUTH=kerberos \
+            ATLAS_PRINCIPAL=mcp-reader@EXAMPLE.ORG ATLAS_KEYTAB=/tmp/mcp.keytab > "$settings"
+          docker run --rm -v "$keytab:/tmp/mcp.keytab:ro" --env-file="$settings" akko-mcp-atlas:ci-ubi9 akko-mcp-atlas --check
+          plain=$(mktemp)
+          printf '%s\n' ATLAS_IDENTITY_MODE=service MCP_AUTH_ENABLED=false MCP_AUTH_REQUIRED=false \
+            ATLAS_URL=http://127.0.0.1:21000 ATLAS_USER=admin ATLAS_PASSWORD=not-a-secret > "$plain"
+          docker run -d --name ubi9 --read-only --user 1234567:0 --cap-drop=ALL --env-file="$plain" akko-mcp-atlas:ci-ubi9
+          health='import urllib.request; urllib.request.urlopen("http://127.0.0.1:3001/health")'
+          for _ in $(seq 30); do docker exec ubi9 python -I -c "$health" && break; sleep 1; done
+          docker exec ubi9 python -I -c "$health" || { docker logs ubi9; exit 1; }
+          test "$(docker exec ubi9 id -u)" = 1234567
+          docker exec ubi9 awk '$2 == "/" {print $4}' /proc/mounts | grep -q '^ro,'
+          if docker exec ubi9 touch /opt/app-root/src/probe; then exit 1; fi
+      - name: on a writable root, an arbitrary user of group 0 changes neither the code nor the working directory
+        run: |
+          docker run --rm --user 1234567:0 --entrypoint sh akko-mcp-atlas:ci-ubi9 -c '
+            set -e
+            touch "$HOME/probe"
+            test "$(pwd)" = /
+            test ! -w /
+            test ! -w /opt/app-root/bin
+            test ! -w /opt/app-root/lib/python3.12/site-packages
+            test ! -w /opt/app-root/lib/python3.12/site-packages/akko_mcp_atlas
+            if touch /opt/app-root/lib/python3.12/site-packages/probe.pth; then exit 1; fi'
+  changes:
+    # Whether this push or pull request touches what the image is built from, or this workflow;
+    # the arm64 build runs only then.
+    name: changes
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_dispatch'
+    outputs:
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A push with no previous commit (a new branch) counts as touching everything.
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo image=true >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "$BASE" "$GITHUB_SHA")
+          if printf '%s\n' "$files" | grep -qE '^(Dockerfile|requirements/.*|pyproject\.toml|\.github/workflows/ci\.yml)$'; then
+            echo image=true >> "$GITHUB_OUTPUT"
+          else
+            echo image=false >> "$GITHUB_OUTPUT"
+          fi
+  image-arm64:
+    # The image for linux/arm64, under QEMU, when what it is built from changes: gssapi and krb5
+    # are compiled from their sdists under emulation, and an apt pin may exist for one
+    # architecture and not the other.
+    name: container image builds (linux/arm64)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.image == 'true')
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: akko-mcp-atlas:ci-arm64
+      - name: the image runs on arm64, prints its version and checks Kerberos
+        run: |
+          test "$(docker run --rm --platform linux/arm64 akko-mcp-atlas:ci-arm64 uname -m)" = aarch64
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          test "$(docker run --rm --platform linux/arm64 akko-mcp-atlas:ci-arm64 akko-mcp-atlas --version)" = \
+            "akko-mcp-atlas $version"
+          keytab=$(mktemp) && chmod 644 "$keytab" && settings=$(mktemp)
+          printf '%s\n' ATLAS_IDENTITY_MODE=service MCP_AUTH_ENABLED=false MCP_AUTH_REQUIRED=false \
+            ATLAS_URL=https://atlas.invalid:21443 ATLAS_AUTH=kerberos \
+            ATLAS_PRINCIPAL=mcp-reader@EXAMPLE.ORG ATLAS_KEYTAB=/tmp/mcp.keytab > "$settings"
+          docker run --rm --platform linux/arm64 -v "$keytab:/tmp/mcp.keytab:ro" --env-file="$settings" akko-mcp-atlas:ci-arm64 akko-mcp-atlas --check
+  chart:
+    # The Helm chart: helm lint, the render of every value set validated against the Kubernetes
+    # schemas, and ct lint (the same workflow runs alone when only the chart changes).
+    name: chart
+    uses: ./.github/workflows/chart.yml
+  integration:
+    # The server live: a disposable Keycloak (token exchange) and Apache Atlas, the server built
+    # from this commit, every check of integration/check.py, then everything removed.
+    name: integration (Keycloak and Atlas)
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build, start, check, remove
+        run: bash integration/run.sh

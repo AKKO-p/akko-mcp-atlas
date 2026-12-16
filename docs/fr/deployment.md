@@ -1,0 +1,214 @@
+# Déploiement
+
+[English](../en/deployment.md) · **Français**
+
+## Installer
+
+```bash
+pip install akko-mcp-atlas                 # ou : pipx install akko-mcp-atlas
+pip install 'akko-mcp-atlas[kerberos]'     # ATLAS_AUTH=kerberos : impersonation, ou un compte de service Kerberos
+uvx akko-mcp-atlas --version               # le lancer sans l'installer, comme le font la plupart des hôtes MCP
+```
+
+L'extra `kerberos` construit `pyspnego` avec ses liaisons Kerberos, qui demandent les en-têtes de
+MIT Kerberos (`libkrb5-dev` sur Debian, `krb5-devel` sur Red Hat). L'extra `otel` ajoute le SDK
+OpenTelemetry pour `MCP_OTEL=on`. Vous pouvez aussi installer depuis les sources :
+
+```bash
+git clone https://github.com/AKKO-p/akko-mcp-atlas.git
+cd akko-mcp-atlas
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+```
+
+Le paquet installe un module Python (`akko_mcp_atlas`) et une commande (`akko-mcp-atlas`).
+`python -m akko_mcp_atlas` lance le même point d'entrée. Python 3.12 ou 3.13 est requis.
+
+## Lancer
+
+Indiquez au serveur Atlas et votre fournisseur d'identité, puis démarrez-le. Les défauts sont les
+plus sûrs : chaque requête s'exécute sous l'appelant (`jwt`), et le serveur refuse une requête
+sans jeton valide.
+
+```bash
+export ATLAS_URL=https://knox.example.com:8443/gateway/cdp-proxy-api/atlas
+export ATLAS_CLUSTERS='{"hive": "cm", "iceberg": "cm"}'   # facultatif : catalogues Trino vers clusters Atlas
+
+# Vérification des jetons : jetons émis pour ce serveur, vérifiés avec le JWKS du fournisseur
+export MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs
+export MCP_OIDC_ISSUER=https://idp.example.com/realms/data
+export MCP_OIDC_AUDIENCE=akko-mcp-atlas      # l'audience que le fournisseur donne aux jetons de ce serveur
+export MCP_RESOURCE_URL=https://mcp-atlas.example.com/mcp   # facultatif : l'URL canonique de ce serveur
+export MCP_JWT_USER_CLAIM=preferred_username # Keycloak ; le défaut est sub
+
+# Un jeton pour Knox, par échange de jetons (RFC 8693), jamais celui de l'appelant
+export ATLAS_TOKEN_EXCHANGE_URL=https://idp.example.com/realms/data/protocol/openid-connect/token
+export ATLAS_TOKEN_EXCHANGE_CLIENT_ID=akko-mcp-atlas
+read -rs ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET && export ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET
+export ATLAS_TOKEN_EXCHANGE_AUDIENCE=knox
+
+akko-mcp-atlas --check
+akko-mcp-atlas
+```
+
+`read -rs` lit le secret client sans l'afficher, il reste donc hors de l'historique du shell.
+[Identité](identity.md) couvre les autres modes d'identité. `--check` affiche la configuration
+effective (jamais un secret) et tout avertissement, et sort avec le statut 2 si un réglage
+empêcherait le serveur de démarrer ; `--check --strict` demande aussi à Atlas s'il est prêt. Une
+fois démarré, le serveur journalise :
+
+```text
+INFO:akko_mcp_atlas.__main__:serving transport=streamable-http port=3000 auth=True strict=True identity=jwt extensions=none
+```
+
+Vérifiez qu'il est vivant et qu'il joint Atlas :
+
+```bash
+curl -s localhost:3001/health   # {"status":"ok"}       ne touche jamais Atlas
+curl -s localhost:3001/ready    # {"status":"ready"}    GET /api/atlas/admin/status
+curl -s localhost:3001/metrics  # exposition Prometheus
+```
+
+Quand Atlas ne répond pas, `/ready` renvoie `503` avec `{"status": "error", "reason": ...}`, un
+code court comme `atlas_unreachable` ou `atlas_tls_failed`, jamais l'erreur elle-même, qui va au
+journal du serveur ([Santé et métriques](operations.md#santé-et-métriques) liste les codes).
+
+## Transports
+
+`streamable-http` (`/mcp`) est le défaut, et ce qu'attendent les hôtes actuels. Réglez
+`MCP_TRANSPORT=sse` pour les hôtes plus anciens (`/sse`) ; la vérification des jetons est la même
+sur les deux. Avec `MCP_TRANSPORT=stdio`, l'hôte démarre lui-même le serveur, pour un utilisateur :
+le jeton est `MCP_USER_TOKEN`, vérifié au démarrage comme un en-tête porteur et, en mode `jwt`,
+échangé pour Atlas. Un jeton absent ou invalide empêche le démarrage quand
+`MCP_AUTH_REQUIRED=true`. Une entrée pour un hôte comme Claude Desktop :
+
+```json
+{
+  "mcpServers": {
+    "atlas": {
+      "command": "uvx",
+      "args": ["akko-mcp-atlas"],
+      "env": {
+        "MCP_TRANSPORT": "stdio",
+        "ATLAS_URL": "https://knox.example.com:8443/gateway/cdp-proxy-api/atlas",
+        "MCP_JWKS_URL": "https://idp.example.com/realms/data/protocol/openid-connect/certs",
+        "MCP_OIDC_ISSUER": "https://idp.example.com/realms/data",
+        "MCP_OIDC_AUDIENCE": "akko-mcp-atlas",
+        "MCP_JWT_USER_CLAIM": "preferred_username",
+        "MCP_USER_TOKEN": "<le jeton d'accès de l'utilisateur>",
+        "ATLAS_TOKEN_EXCHANGE_URL": "https://idp.example.com/realms/data/protocol/openid-connect/token",
+        "ATLAS_TOKEN_EXCHANGE_CLIENT_ID": "akko-mcp-atlas",
+        "ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET": "<le secret client>",
+        "ATLAS_TOKEN_EXCHANGE_AUDIENCE": "knox"
+      }
+    }
+  }
+}
+```
+
+En HTTP, un hôte joint `http://<serveur>:3000/mcp` et envoie le jeton d'accès de l'utilisateur en
+`Authorization: Bearer <jeton>`.
+
+## À côté d'akko-mcp-trino
+
+[akko-mcp-trino](https://github.com/AKKO-p/akko-mcp-trino) lit les données ; ce serveur lit ce que
+le catalogue en dit. Les deux prennent les mêmes noms Trino : donnez à ce serveur l'association
+des catalogues Trino aux clusters Atlas, et `describe_table` lit `hive.finance.payments` comme
+`finance.payments@cm`, tandis que chaque entité de table qu'il répond porte ses `trino_names` :
+
+```bash
+export ATLAS_CLUSTERS='{"hive": "cm", "iceberg": "cm"}'
+export ATLAS_TABLE_TYPES=hive_table,iceberg_table
+```
+
+Connectez un agent aux deux serveurs. Avec le même fournisseur d'identité et la même claim
+d'utilisateur, le même utilisateur est vu par Trino et par Atlas, et Ranger applique ses
+politiques aux deux. akko-mcp-trino a aussi son propre fournisseur de contexte Atlas, qui ajoute
+des descriptions à ses propres réponses ; ce serveur donne plutôt à l'agent le catalogue entier :
+recherche, lignage, glossaire, types.
+
+## Conteneur
+
+Le dépôt fournit deux Dockerfiles : [`Dockerfile`](../../Dockerfile), sur Debian slim, qui
+s'exécute sous l'utilisateur non root `mcp` (uid 10001), et [`Dockerfile.ubi9`](../../Dockerfile.ubi9),
+sur Red Hat UBI 9. Les deux portent l'extra `kerberos` et les bibliothèques MIT Kerberos, une
+vérification de santé sur `/health` et des étiquettes OCI, et installent chaque dépendance depuis
+le verrou `requirements/image.txt`, à des versions exactes et avec leurs empreintes (voir
+[CONTRIBUTING.fr.md](../../CONTRIBUTING.fr.md)). Les images publiées par chaque version sont
+signées ([Sécurité](security.md#vérifier-une-version)).
+
+```bash
+docker build -t akko-mcp-atlas:0.1.0 .
+read -rs ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET && export ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET
+docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
+  -e ATLAS_URL=https://knox.example.com:8443/gateway/cdp-proxy-api/atlas \
+  -e MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs \
+  -e MCP_OIDC_ISSUER=https://idp.example.com/realms/data \
+  -e MCP_OIDC_AUDIENCE=akko-mcp-atlas -e MCP_JWT_USER_CLAIM=preferred_username \
+  -e ATLAS_TOKEN_EXCHANGE_URL=https://idp.example.com/realms/data/protocol/openid-connect/token \
+  -e ATLAS_TOKEN_EXCHANGE_CLIENT_ID=akko-mcp-atlas -e ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET \
+  -e ATLAS_TOKEN_EXCHANGE_AUDIENCE=knox \
+  akko-mcp-atlas:0.1.0
+```
+
+Un `-e` sans valeur transmet la variable de votre shell : aucun secret n'est tapé sur la ligne de
+commande. Pour `impersonation`, montez le keytab en lecture seule et nommez-le :
+
+```bash
+docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
+  -v /etc/security/keytabs/mcp-atlas.keytab:/keytabs/mcp-atlas.keytab:ro \
+  -v /etc/krb5.conf:/etc/krb5.conf:ro \
+  -e ATLAS_IDENTITY_MODE=impersonation -e ATLAS_AUTH=kerberos \
+  -e ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM \
+  -e ATLAS_KEYTAB=/keytabs/mcp-atlas.keytab \
+  -e ATLAS_URL=https://atlas.example.com:31443 \
+  -e MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs \
+  -e MCP_OIDC_ISSUER=https://idp.example.com/realms/data \
+  -e MCP_OIDC_AUDIENCE=akko-mcp-atlas -e MCP_JWT_USER_CLAIM=preferred_username \
+  akko-mcp-atlas:0.1.0
+```
+
+`--check` fonctionne aussi dans un conteneur :
+
+```bash
+docker run --rm -e ATLAS_URL=... -e MCP_JWKS_URL=... akko-mcp-atlas:0.1.0 akko-mcp-atlas --check
+```
+
+Le système de fichiers racine de l'image peut être en lecture seule : le serveur n'écrit rien sur
+le disque.
+
+## Kubernetes et OpenShift
+
+Le chart Helm est dans [`charts/akko-mcp-atlas`](../../charts/akko-mcp-atlas/) ; son README liste
+ses valeurs. Quelle que soit la plateforme :
+
+- dirigez la sonde de vivacité vers `/health` et la sonde de disponibilité vers `/ready`, sur le
+  port de santé ; gardez `MCP_READY_TIMEOUT_SECONDS` sous le délai de la sonde ;
+- gardez les secrets (le secret client de l'échange de jetons, un mot de passe, un jeton Knox, un
+  keytab) dans des secrets Kubernetes, montés en fichiers : `ATLAS_PASSWORD_FILE` et
+  `ATLAS_KNOX_TOKEN_FILE` sont relus quand le secret tourne ;
+- réglez `MCP_TRUSTED_PROXIES` sur les adresses du contrôleur d'ingress ou du routeur, pour que
+  l'audit nomme le client ;
+- réglez `terminationGracePeriodSeconds` au-dessus de `MCP_SHUTDOWN_DELAY_SECONDS` plus
+  `MCP_SHUTDOWN_TIMEOUT_SECONDS`
+  ([Exploitation](operations.md#plusieurs-instances-et-un-arrêt-propre)) ;
+- ne laissez que l'ingress joindre le port MCP, et que Prometheus et le kubelet joindre le port de
+  santé ;
+- sur OpenShift, l'image UBI 9 s'exécute sous un uid arbitraire du groupe 0.
+
+## Essayer en local
+
+Le dossier [`integration/`](../../integration/) démarre Keycloak et un Atlas ensemble avec Docker
+Compose ; le [démarrage rapide](quickstart.md) va de là à une première question. Pour lire un
+Atlas local sans fournisseur d'identité, le mode `service` avec un compte Basic en `http` de
+boucle locale suffit, pour un essai seulement :
+
+```bash
+export ATLAS_URL=http://localhost:21000
+export ATLAS_IDENTITY_MODE=service
+export ATLAS_USER=admin
+export ATLAS_PASSWORD=admin
+export MCP_AUTH_ENABLED=false
+export MCP_AUTH_REQUIRED=false
+akko-mcp-atlas --check
+```

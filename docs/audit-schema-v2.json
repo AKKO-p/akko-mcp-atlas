@@ -1,0 +1,518 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/audit-schema-v2.json",
+  "title": "akko-mcp-atlas audit line, version 2",
+  "description": "One line of the mcp.audit logger, as akko-mcp-atlas 0.1.0 writes it: a tool call, a request refused before any tool ran, the server's start or its stop. In MCP_LOG_FORMAT=json the log line adds level and logger, and its ts is the audit's. An extension may add fields of its own to a tool_call line; none may hold the text of a search or a DSL query, the tracestate or the baggage of a trace context, the token, a password or a value read.",
+  "type": "object",
+  "required": [
+    "ts",
+    "event",
+    "audit_version",
+    "instance",
+    "seq",
+    "transport"
+  ],
+  "properties": {
+    "ts": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "level": {
+      "type": "string"
+    },
+    "logger": {
+      "type": "string"
+    },
+    "event": {
+      "enum": [
+        "tool_call",
+        "refused",
+        "server_start",
+        "server_stop"
+      ]
+    },
+    "request_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "tool": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "client_id": {
+      "type": "string"
+    },
+    "mcp_client": {
+      "type": "string",
+      "maxLength": 97
+    },
+    "client_ip": {
+      "type": "string"
+    },
+    "client_ips": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string"
+      }
+    },
+    "client_ips_cut": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "repeated": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "since": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "identity_mode": {
+      "type": "string"
+    },
+    "atlas_user": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reason": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$"
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "extra_dropped": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "protocol_version": {
+      "type": "string",
+      "maxLength": 16
+    },
+    "rpc_id": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "mcp_session": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{16})?$"
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{32})?$"
+    },
+    "parent_span_id": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{16})?$"
+    },
+    "trace_origin": {
+      "enum": [
+        "",
+        "client",
+        "edge",
+        "server"
+      ]
+    },
+    "token_id": {
+      "type": "string"
+    },
+    "query_sha256": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{64})?$"
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "entities_cut": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "rows": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "truncated_reason": {
+      "enum": [
+        "limit",
+        "bytes"
+      ]
+    },
+    "audit_version": {
+      "const": 2
+    },
+    "instance": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{12}$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "transport": {
+      "enum": [
+        "",
+        "stdio",
+        "streamable-http",
+        "sse"
+      ]
+    },
+    "line_cut": {
+      "const": true
+    },
+    "version": {
+      "type": "string"
+    },
+    "build": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{0,64}$"
+    },
+    "python": {
+      "type": "string"
+    },
+    "mcp_sdk": {
+      "type": "string"
+    },
+    "atlas_client": {
+      "type": "string"
+    },
+    "auth_required": {
+      "type": "boolean"
+    },
+    "audit_required": {
+      "type": "boolean"
+    },
+    "trusted_proxies": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "extensions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": [
+        "max_result_bytes",
+        "search_max_limit",
+        "lineage_max_depth",
+        "call_timeout_s",
+        "max_concurrent_calls",
+        "rate_limit_caller",
+        "rate_limit_client"
+      ],
+      "properties": {
+        "max_result_bytes": {
+          "type": "integer"
+        },
+        "search_max_limit": {
+          "type": "integer"
+        },
+        "lineage_max_depth": {
+          "type": "integer"
+        },
+        "call_timeout_s": {
+          "type": "number"
+        },
+        "max_concurrent_calls": {
+          "type": "integer"
+        },
+        "rate_limit_caller": {
+          "type": "integer"
+        },
+        "rate_limit_client": {
+          "type": "integer"
+        }
+      }
+    },
+    "atlas": {
+      "type": "object",
+      "required": [
+        "addresses",
+        "https",
+        "auth",
+        "tls_verify",
+        "trino_catalogs",
+        "table_types",
+        "max_response_bytes"
+      ],
+      "properties": {
+        "addresses": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "https": {
+          "type": "boolean"
+        },
+        "auth": {
+          "enum": [
+            "none",
+            "basic",
+            "knox",
+            "kerberos"
+          ]
+        },
+        "tls_verify": {
+          "enum": [
+            "system",
+            "ca"
+          ]
+        },
+        "trino_catalogs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "table_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_response_bytes": {
+          "type": "integer",
+          "minimum": 1048576
+        }
+      }
+    },
+    "otel": {
+      "enum": [
+        "off",
+        "on"
+      ]
+    },
+    "config_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "uptime_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "calls": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "last_seq": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "tool_call"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request_id",
+          "tool",
+          "subject",
+          "client_id",
+          "mcp_client",
+          "client_ip",
+          "identity_mode",
+          "atlas_user",
+          "ok",
+          "error",
+          "duration_ms",
+          "protocol_version",
+          "rpc_id",
+          "mcp_session",
+          "trace_id",
+          "parent_span_id",
+          "trace_origin",
+          "token_id",
+          "query_sha256",
+          "entities",
+          "rows",
+          "truncated"
+        ],
+        "properties": {
+          "seq": {
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "refused"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request_id",
+          "reason",
+          "status",
+          "client_ip",
+          "subject",
+          "client_id"
+        ],
+        "properties": {
+          "seq": {
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "server_start"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "version",
+          "build",
+          "python",
+          "mcp_sdk",
+          "atlas_client",
+          "identity_mode",
+          "auth_required",
+          "audit_required",
+          "trusted_proxies",
+          "extensions",
+          "tools",
+          "limits",
+          "atlas",
+          "otel",
+          "config_sha256"
+        ],
+        "properties": {
+          "seq": {
+            "const": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "server_stop"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason",
+          "uptime_s",
+          "calls",
+          "last_seq"
+        ],
+        "properties": {
+          "seq": {
+            "minimum": 1
+          },
+          "reason": {
+            "enum": [
+              "signal",
+              "stdin_closed",
+              "error"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "sql"
+        ]
+      },
+      {
+        "required": [
+          "query"
+        ]
+      },
+      {
+        "required": [
+          "dsl"
+        ]
+      },
+      {
+        "required": [
+          "token"
+        ]
+      },
+      {
+        "required": [
+          "authorization"
+        ]
+      },
+      {
+        "required": [
+          "password"
+        ]
+      },
+      {
+        "required": [
+          "arguments"
+        ]
+      },
+      {
+        "required": [
+          "result"
+        ]
+      },
+      {
+        "required": [
+          "traceparent"
+        ]
+      },
+      {
+        "required": [
+          "tracestate"
+        ]
+      },
+      {
+        "required": [
+          "baggage"
+        ]
+      }
+    ]
+  }
+}

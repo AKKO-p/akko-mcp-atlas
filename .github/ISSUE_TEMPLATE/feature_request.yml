@@ -1,0 +1,20 @@
+name: Feature request
+description: A tool, a guard, a host, an Atlas feature you need.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes: { label: What you are trying to do, description: "Who is the user, which host, which Atlas (version, Knox, Kerberos)." }
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes: { label: What you propose }
+  - type: checkboxes
+    id: principle
+    attributes:
+      label: Ground rules
+      options:
+        - label: This reads only; it does not ask the server to write to Atlas.
+          required: true
+        - label: This does not ask the server to decide access itself (Atlas and Ranger decide).
+          required: true

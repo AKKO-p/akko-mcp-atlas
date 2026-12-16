@@ -1,0 +1,211 @@
+# Identité
+
+[English](../en/identity.md) · **Français**
+
+## Comment ça marche
+
+```mermaid
+flowchart LR
+    Host["Hôte MCP<br/>(Claude, Cursor, VS Code, un agent)"]
+    IdP["Fournisseur d'identité<br/>(OIDC, JWKS, échange de jetons)"]
+    Server["akko-mcp-atlas"]
+    Knox["Knox<br/>(cdp-proxy-api)"]
+    Atlas["Apache Atlas"]
+    Ranger["Ranger<br/>(politiques Atlas)"]
+
+    Host -- "1. appel d'outil + jeton Bearer<br/>(audience : ce serveur)" --> Server
+    Server -. "2. vérifie signature, émetteur,<br/>audience, expiration (JWKS)" .-> IdP
+    Server -. "3. l'échange contre un jeton<br/>dont l'audience est Knox (RFC 8693)" .-> IdP
+    Server -- "4. GET /api/atlas/v2/..., avec ce jeton" --> Knox
+    Knox -- "5. utilisateur vérifié" --> Atlas
+    Atlas -- "6. cet utilisateur peut-il lire ceci ?" --> Ranger
+    Atlas -- "7. ce que cet utilisateur peut lire" --> Server
+    Server -- "8. réponse bornée et nettoyée" --> Host
+```
+
+L'hôte appelle un outil avec le jeton d'accès de l'utilisateur. Le serveur vérifie le jeton : sa
+signature avec le JWKS du fournisseur d'identité, son émetteur, une audience qui nomme ce serveur,
+et son expiration. Il refuse en `401` une requête sans jeton valide, et refuse aussi un jeton émis
+pour Atlas. Le serveur valide ensuite les arguments de l'outil et n'envoie à Atlas que des
+requêtes `GET`, sous le mode d'identité que nomme `ATLAS_IDENTITY_MODE`. Atlas, et Ranger
+derrière lui, décident de ce que cette identité peut lire.
+
+| Mode | Qui Atlas voit | Comment Atlas le sait | Quand l'utiliser |
+|---|---|---|---|
+| `jwt` (défaut) | l'appelant | un jeton que le serveur a obtenu par échange de jetons (RFC 8693), envoyé en `Authorization: Bearer` ; Knox le vérifie | le fournisseur d'identité prend en charge l'échange de jetons OAuth 2.0 et Knox accepte ses jetons |
+| `impersonation` | l'appelant | le principal Kerberos du serveur et son keytab, avec `doAs=<appelant>` sur chaque requête ; Atlas l'autorise comme utilisateur proxy | le fournisseur d'identité ne sait pas échanger de jetons, et le serveur peut détenir un keytab |
+| `service` | un compte, le même pour tous les appelants | Basic (`ATLAS_USER`), un jeton Knox, ou Kerberos | seulement quand il est nommé : une identité pour tous, annoncée au démarrage et à chaque hôte |
+
+Dans tous les modes, le jeton de l'appelant n'atteint jamais Atlas : la spécification
+d'autorisation MCP interdit de le transmettre (« token passthrough »). En mode `jwt`, le serveur
+l'envoie au point de jeton du fournisseur d'identité (`ATLAS_TOKEN_EXCHANGE_URL`), et là
+seulement ; les autres modes ne l'envoient nulle part. Le nom de l'appelant vient de son jeton
+vérifié (`MCP_JWT_USER_CLAIM`), jamais d'un argument d'outil ni d'un en-tête. Un appel sans
+appelant vérifié en `jwt` ou en `impersonation` est refusé avec une erreur de `kind`
+`permission` : il s'exécuterait sinon sous le compte du serveur. Le serveur refuse de démarrer
+dans ces deux modes quand la vérification des jetons est désactivée.
+
+Quel que soit le mode, le serveur ne garde aucun cookie. Une session Atlas (`ATLASSESSIONID`)
+nomme un utilisateur : gardée, elle servirait l'appelant suivant sous l'utilisateur de la
+session, quels que soient son jeton ou son `doAs`. Chaque requête s'authentifie donc seule.
+
+## Chaque utilisateur avec ses propres droits (`jwt`, le défaut)
+
+Le jeton de l'appelant est émis pour ce serveur : son audience est `MCP_OIDC_AUDIENCE` (ou
+`MCP_RESOURCE_URL`). Le serveur l'échange auprès du fournisseur d'identité contre un jeton dont
+l'audience est `ATLAS_TOKEN_EXCHANGE_AUDIENCE`, le garde en mémoire jusqu'à 30 secondes avant son
+expiration, et l'envoie à Atlas en `Authorization: Bearer`. Le serveur ne détient aucun compte à
+lui pour Atlas : un mot de passe, un jeton Knox ou un keytab est une erreur de démarrage dans ce
+mode, tout comme une adresse `http` d'`ATLAS_URL` vers un autre hôte. La vérification des jetons
+refuse un jeton dont l'audience est celle demandée pour Atlas, et le serveur refuse de démarrer
+avec une configuration qui en accepterait un.
+
+Côté fournisseur d'identité, donnez à ce serveur un client confidentiel autorisé à échanger des
+jetons, et rendez-lui accessible l'audience que Knox accepte. Avec Keycloak :
+
+- activez *Standard token exchange* sur le client du serveur ;
+- ajoutez au client du serveur un mapper d'audience vers le client Knox (ou Atlas) ;
+- sur les clients de vos hôtes MCP, ajoutez le client du serveur à l'audience des jetons qu'ils
+  obtiennent (avec un mapper d'audience aussi) ;
+- placez le nom d'utilisateur qu'Atlas et Ranger connaissent dans la claim que lit le serveur, et
+  dans celle que lit Knox.
+
+Côté Knox, la topologie `cdp-proxy-api` doit accepter un JWT porteur de votre fournisseur
+d'identité : son fournisseur de fédération JWT vérifie la signature (avec la clé publique ou le
+JWKS du fournisseur), l'émetteur et l'audience que vous demandez, et transmet à Atlas
+l'utilisateur qu'il nomme. Sa configuration diffère entre Knox 1.3.0 (CDP 7.1.9) et Knox 2.1.0
+(CDP 7.3.2), et dans Cloudera Manager : vérifiez-la sur votre cluster. Sans Knox, ce mode demande
+un Atlas qui vérifie lui-même les jetons porteurs.
+
+Le dossier [`integration/`](../../integration/) contient un realm Keycloak et un Atlas, lancés
+ensemble. `/ready` sonde Atlas sans identifiants dans ce mode, puisque le serveur n'a pas
+d'identité propre (voir [Exploitation](operations.md#santé-et-métriques)).
+
+## La claim de l'utilisateur
+
+Le serveur lit l'utilisateur dans `sub` par défaut (`MCP_JWT_USER_CLAIM`). Keycloak met un UUID
+dans `sub`, que les politiques d'Atlas et de Ranger ne connaissent pas : réglez
+`MCP_JWT_USER_CLAIM=preferred_username` sur le serveur. Entra ID, Okta et Dex mettent aussi une
+valeur opaque dans `sub` ; nommez la claim qui porte l'identifiant que votre annuaire et Ranger
+connaissent. Le serveur refuse un jeton sans cette claim et ne se rabat jamais sur une autre. Il
+accepte les signatures RS256 par défaut (`MCP_JWT_ALGORITHMS`).
+
+En mode `impersonation`, le nom est envoyé dans `doAs` : il doit correspondre à
+`[A-Za-z0-9._@-]`, de 1 à 256 caractères (un `utilisateur@ROYAUME` à la Kerberos compris). Un nom
+avec tout autre caractère est refusé avec une erreur de `kind` `permission`, avant tout envoi.
+
+## Sans échange de jetons (`impersonation`)
+
+Quand le fournisseur d'identité ne sait pas échanger de jetons, le serveur atteint Atlas avec son
+propre compte Kerberos, et demande à Atlas de servir chaque requête au nom de l'appelant vérifié :
+
+```bash
+export ATLAS_IDENTITY_MODE=impersonation
+export ATLAS_AUTH=kerberos
+export ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM
+export ATLAS_KEYTAB=/etc/security/keytabs/mcp-atlas.keytab
+export ATLAS_URL=https://atlas.example.com:31443
+```
+
+Chaque requête porte `doAs=<appelant>` dans sa chaîne de requête. Atlas doit autoriser le
+principal du serveur à agir comme utilisateur proxy, dans `atlas-application.properties` (dans
+Cloudera Manager, par la soupape de sécurité d'Atlas), avec le nom court auquel le principal
+correspond :
+
+```text
+atlas.proxyuser.mcp-atlas.hosts=mcp.example.com
+atlas.proxyuser.mcp-atlas.users=*
+atlas.proxyuser.mcp-atlas.groups=analysts
+```
+
+Restreignez `hosts` aux adresses d'où le serveur tourne, et `users` ou `groups` aux utilisateurs
+au nom desquels les agents peuvent agir. Atlas n'honore `doAs` que sur une requête authentifiée
+par Kerberos, d'après son code ; vérifiez sur votre cluster cible qu'une requête sous le principal
+du serveur avec `doAs=<un utilisateur>` est servie au nom de cet utilisateur (l'audit d'une entité,
+ou celui de Ranger, le nomme), et qu'un `doAs` hors de la règle est refusé.
+
+La négociation est SPNEGO, avec `pyspnego` (l'extra `kerberos`, présent dans l'image de
+conteneur). Chaque négociation charge le keytab dans un cache à elle en mémoire et demande un
+ticket au KDC : comme aucun cookie de session n'est gardé, chaque requête qu'Atlas met au défi est
+négociée de nouveau. Les négociations tournent dans des threads, au plus
+`ATLAS_MAX_CONCURRENT_REQUESTS` à la fois. Un KDC qui ne répond pas est distingué d'un refus. En
+`http` simple vers un autre hôte, ce mode refuse de démarrer : n'importe qui sur le chemin
+pourrait changer le `doAs` d'une requête que le serveur a authentifiée.
+
+Gardez le keytab comme tout identifiant de service : qui le détient peut agir au nom de tout
+utilisateur que la règle d'utilisateur proxy autorise.
+
+## Une identité pour tous les appelants (`service`, seulement s'il est nommé)
+
+```bash
+export ATLAS_IDENTITY_MODE=service
+export ATLAS_USER=mcp-reader
+read -rs ATLAS_PASSWORD && export ATLAS_PASSWORD   # ou ATLAS_PASSWORD_FILE, ATLAS_KNOX_TOKEN, ou ATLAS_AUTH=kerberos
+```
+
+`read -rs` lit le mot de passe sans l'afficher, il reste donc hors de l'historique du shell.
+Chaque requête s'exécute sous ce compte, quel que soit l'appelant : Atlas, Ranger et l'audit des
+entités d'Atlas ne distinguent plus les appelants, et chaque appelant lit ce que le compte peut
+lire. L'appelant reste nommé dans la ligne d'audit de ce serveur (`subject`), à côté du compte
+qu'Atlas a vu (`atlas_user`). Donnez au compte des droits de lecture seulement, et seulement sur
+ce que tout appelant de ce serveur peut lire. Le serveur journalise un avertissement au démarrage,
+`--check` l'affiche, et chaque hôte le reçoit dans les `instructions` de l'initialisation MCP :
+
+```text
+ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
+```
+
+Un mot de passe ou un jeton Knox est refusé en `http` simple vers un autre hôte ; Kerberos en
+`http` démarre avec un avertissement. La vérification des jetons reste active par défaut. Pour
+s'en passer, en local, réglez aussi `MCP_AUTH_ENABLED=false` et `MCP_AUTH_REQUIRED=false` ; les
+avertissements le disent alors.
+
+## Vérification des jetons
+
+L'hôte envoie le jeton d'accès de l'utilisateur, émis par le fournisseur d'identité pour ce
+serveur. Le serveur le vérifie et nomme l'appelant dans la ligne d'audit. Un hôte qui prend en
+charge l'autorisation MCP trouve le fournisseur d'identité grâce aux métadonnées de ressource
+protégée que le serveur publie quand `MCP_RESOURCE_URL` est défini.
+
+Le serveur refuse de démarrer :
+
+- si l'authentification est active sans `MCP_JWKS_URL`, sans `MCP_OIDC_ISSUER`, ou sans audience
+  propre (`MCP_OIDC_AUDIENCE` ou `MCP_RESOURCE_URL`) : une couche d'authentification qui ne peut
+  rien vérifier ne doit pas faire semblant ;
+- quand il doit exiger un jeton qu'il ne peut pas vérifier (`MCP_AUTH_REQUIRED=true` avec
+  `MCP_AUTH_ENABLED=false`) ;
+- en mode `jwt` ou `impersonation` avec `MCP_AUTH_ENABLED=false` ;
+- quand une audience qu'il accepte est aussi `ATLAS_TOKEN_EXCHANGE_AUDIENCE`.
+
+Les réglages sont dans [Configuration](configuration.md#identité), et les refus que reçoit un
+appelant dans [Exploitation](operations.md#refus).
+
+## Ce qui se passe sur une requête
+
+```mermaid
+sequenceDiagram
+    participant H as Hôte MCP
+    participant G as Middleware (ASGI)
+    participant T as Outil
+    participant I as Fournisseur d'identité
+    participant A as Atlas (via Knox)
+
+    H->>G: POST /mcp  Authorization, X-Request-Id
+    G->>G: id de requête : gardé ou généré
+    G->>G: vérifie le JWT (JWKS, iss, aud = ce serveur, exp) → Principal(sujet)
+    alt pas de jeton valide (absent, forgé, expiré, émis pour Atlas)
+        G-->>H: 401  X-Reason: unauthenticated, ce qu'il faut envoyer
+    end
+    G->>T: Principal dans une ContextVar
+    T->>T: porte : limites de débit, une place, le budget de l'appel
+    T->>T: valide les arguments (GUID, nom de type, longueurs, bornes)
+    opt mode jwt, pas de jeton échangé valide en mémoire
+        T->>I: échange le jeton de l'appelant (RFC 8693)
+        I-->>T: jeton dont l'audience est Knox
+    end
+    T->>A: GET /api/atlas/v2/... (jwt : Bearer ; impersonation : SPNEGO + doAs ; service : le compte)
+    A-->>T: JSON, tel que Ranger laisse cet utilisateur le lire
+    T->>T: mise en forme, texte nettoyé, borné à MCP_MAX_RESULT_BYTES
+    T->>G: ligne d'audit {request_id, tool, subject, atlas_user, entities, ok, ...}
+    G-->>H: résultat  X-Request-Id
+```

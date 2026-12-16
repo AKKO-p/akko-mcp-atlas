@@ -1,0 +1,13 @@
+# The build context holds what the Dockerfiles copy or mount, nothing else: no environment, no
+# cache, no secret, no Git history.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!NOTICE
+!akko_mcp_atlas/
+!requirements/*.txt
+!wheelhouse/
+**/__pycache__
+**/*.py[cod]
+akko_mcp_atlas/BUILD

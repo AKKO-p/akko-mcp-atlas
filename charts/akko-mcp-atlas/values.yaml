@@ -1,0 +1,523 @@
+# Default values for akko-mcp-atlas.
+#
+# The defaults are the safe ones: the server speaks streamable HTTP, verifies every caller's
+# token, and reads Atlas as that caller (identity mode `jwt`: a token for Atlas obtained by token
+# exchange). A few values have no sensible default and must be set: `atlas.urls`, the identity
+# provider (`auth.*`) and the credentials of the identity mode. `helm template` fails with a
+# message that names the missing or inconsistent value.
+#
+# Secrets never go in these values: name an existing Secret (`existingSecret`) and its keys, and
+# the Secret of the keytab (`atlas.kerberos.keytabSecret`). The chart mounts them read-only and
+# the server reads each one from its file, again when the Secret is rotated.
+
+image:
+  repository: akkoai/akko-mcp-atlas
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # Set to pin the image by digest (sha256:...); takes precedence over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Two or more keep the server up through a node drain and an upgrade. Any replica answers any
+# client while server.statelessHttp is true (the default). Ignored when autoscaling.enabled is
+# true: the HorizontalPodAutoscaler owns the count.
+replicaCount: 1
+
+# The old ReplicaSets the Deployment keeps for a rollback (Kubernetes keeps 10 by default).
+revisionHistoryLimit: 3
+
+# An upgrade starts a new pod and waits for it to be ready before it stops an old one, so the
+# server keeps its capacity throughout; each old pod then stops cleanly (see `shutdown`).
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
+# HorizontalPodAutoscaler (autoscaling/v2), off by default. CPU and memory targets are a
+# percentage of resources.requests, which must then be set. Memory is off by default: a Python
+# process gives little memory back, so memory alone would scale up and never down.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: null
+  # The HPA's spec.behavior (scale-up and scale-down policies), as is.
+  behavior: {}
+
+# Leaves the user and group to the platform: on OpenShift the restricted-v2 SCC assigns an
+# arbitrary UID from the project's range, so the chart sets no runAsUser, runAsGroup or fsGroup.
+# Detected automatically when the cluster serves security.openshift.io/v1; set to true to render
+# for OpenShift offline (helm template).
+openshift: false
+
+serviceAccount:
+  create: true
+  # Defaults to the full name of the release.
+  name: ""
+  annotations: {}
+  # The server never calls the Kubernetes API.
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+# Applied to the pod. On OpenShift (see `openshift`), runAsUser, runAsGroup and fsGroup are
+# dropped so that the SCC can assign them.
+podSecurityContext:
+  runAsNonRoot: true
+  # The image's user (`mcp`). Kubernetes needs a numeric UID to check runAsNonRoot.
+  runAsUser: 10001
+  runAsGroup: 10001
+  # Owns the mounted secrets and keytab (mode 0440).
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# Applied to the server container and to the test pod.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+
+# MCP transport: `streamable-http` (endpoint /mcp) or `sse` (endpoint /sse). `stdio` cannot be
+# served by a pod.
+transport: streamable-http
+
+# Ports the server listens on (MCP_PORT, MCP_HEALTH_PORT).
+ports:
+  mcp: 3000
+  health: 3001
+
+server:
+  # Name announced to MCP hosts (MCP_SERVER_NAME); empty keeps the server's default.
+  name: ""
+  # Registrars of extra tools (MCP_TOOL_PLUGINS) and extensions (MCP_EXTENSIONS) installed in
+  # the image.
+  toolPlugins: []
+  extensions: []
+  # The built-in tools exposed: the groups of `toolsets` (MCP_TOOLSETS; null keeps every group:
+  # search, entity, lineage, glossary, types, relationship, admin), plus the tools of `tools`
+  # (MCP_TOOLS), minus those of `excludeTools` (MCP_EXCLUDE_TOOLS), which may also name a
+  # plugin's tool. A name that is no group or no tool refuses to render; so does a choice that
+  # leaves no tool. Every tool reads; none writes.
+  #   toolsets: [search, entity, lineage]
+  #   excludeTools: [get_entity_audit]
+  toolsets: null
+  tools: []
+  excludeTools: []
+  # The server's log lines (MCP_LOG_FORMAT): `text` or `json` (one JSON object a line, the
+  # audit's fields at the top level: what a cluster's log collector reads without a parser).
+  # `json` is advised in production.
+  logFormat: text
+  # MCP_LOG_LEVEL (DEBUG, INFO, WARNING, ERROR); empty keeps INFO. The audit is written at
+  # every level.
+  logLevel: ""
+  # Refuse every tool call while the audit cannot be written, and send no answer before its
+  # audit line is (MCP_AUDIT_REQUIRED). false serves the calls and lets the lines wait.
+  auditRequired: false
+  # The `refused` lines of one reason and one caller written a minute; one line counts the
+  # others (MCP_AUDIT_REFUSALS_PER_MINUTE; 0 writes every one).
+  auditRefusalsPerMinute: null
+  # The names a list of the audit line keeps, the rest counted (MCP_AUDIT_MAX_NAMES).
+  auditMaxNames: null
+  # The proxies in front of the pods (the ingress controller, the router), as CIDR or addresses
+  # (MCP_TRUSTED_PROXIES): the audit reads the client's address from their X-Forwarded-For,
+  # and from nobody else's. Empty, the default: the address of the peer.
+  #   trustedProxies: ["10.128.0.0/14"]
+  trustedProxies: []
+  # Streamable HTTP without a session (MCP_STATELESS_HTTP): each request stands alone, so any
+  # replica answers any client with no affinity. false keeps a session per client in its pod:
+  # with more than one replica, clients of a 2025 revision then need service.sessionAffinity,
+  # and NOTES warns.
+  statelessHttp: true
+
+atlas:
+  # The addresses of Atlas (ATLAS_URL), such as https://atlas.example.internal:21443, or the
+  # Knox gateway's https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas. Required.
+  # Several addresses are a high-availability pair: /ready and each request go to the active
+  # one. https is required by every mode but `service` with Kerberos; http to localhost (a
+  # sidecar in extraContainers) never leaves the pod and counts as https.
+  urls: []
+  # How the server reaches Atlas for a caller (ATLAS_IDENTITY_MODE):
+  #   jwt            each request carries a token for Atlas obtained by token exchange (RFC 8693)
+  #                  for the verified caller; Knox's JWT provider (or Atlas) checks it.
+  #   impersonation  the server's Kerberos account (atlas.kerberos) and doAs=<caller>, which
+  #                  Atlas honours for a proxy user allowed by atlas.proxyusers.
+  #   service        one account for every caller (atlas.auth); Ranger cannot tell them apart.
+  identityMode: jwt
+  # `service` only: the account's authentication (ATLAS_AUTH): `basic` (atlas.user, and the key
+  # existingSecret.keys.atlasPassword), `knox` (a Knox token, key existingSecret.keys.knoxToken)
+  # or `kerberos` (atlas.kerberos). `impersonation` always uses kerberos; `jwt` uses none.
+  auth: basic
+  # `service` with `basic`: the server's own Atlas account (ATLAS_USER).
+  user: ""
+  # `impersonation`, or `service` with `kerberos`.
+  kerberos:
+    # The server's principal (ATLAS_PRINCIPAL), such as mcp-atlas@EXAMPLE.ORG.
+    principal: ""
+    # The Secret holding its keytab, mounted read-only with mode 0440 (ATLAS_KEYTAB):
+    #   kubectl create secret generic mcp-atlas-keytab --from-file=keytab=mcp-atlas.keytab
+    keytabSecret:
+      name: ""
+      key: keytab
+    # The service principal of Atlas (ATLAS_SPN), <service>@<host>; empty: HTTP@ the host of
+    # each address.
+    spn: ""
+    # A ConfigMap holding the realm's krb5.conf (key krb5ConfigKey), mounted read-only and named
+    # by KRB5_CONFIG. Empty: the image has no krb5.conf, and the KDC is found by DNS only.
+    krb5ConfigMap: ""
+    krb5ConfigKey: krb5.conf
+  # Trino catalogs and the Atlas cluster that holds their tables (ATLAS_CLUSTERS), so that
+  # describe_table resolves a Trino name catalog.schema.table:
+  #   clusters: {lakehouse: cm, sales: primary}
+  clusters: {}
+  # The entity types of a table describe_table looks a Trino name up under (ATLAS_TABLE_TYPES);
+  # empty keeps hive_table, iceberg_table.
+  tableTypes: []
+  # An HTTP proxy between the server and Atlas (ATLAS_PROXY).
+  proxy: ""
+  # Optional settings; null keeps the server's default.
+  timeoutSeconds: null           # ATLAS_TIMEOUT_SECONDS (10), one request to Atlas
+  connectTimeoutSeconds: null    # ATLAS_CONNECT_TIMEOUT_SECONDS (2), below timeoutSeconds
+  maxConcurrentRequests: null    # ATLAS_MAX_CONCURRENT_REQUESTS (16), requests in flight a pod
+  maxResponseBytes: null         # ATLAS_MAX_RESPONSE_BYTES (16777216), one answer, decoded
+  # `jwt` only: the exchange of the caller's token for a token issued for Atlas (RFC 8693).
+  tokenExchange:
+    # The provider's token endpoint, https only (ATLAS_TOKEN_EXCHANGE_URL).
+    url: ""
+    # This server's confidential client (ATLAS_TOKEN_EXCHANGE_CLIENT_ID); its secret is read
+    # from the file of existingSecret.keys.tokenExchangeClientSecret.
+    clientId: ""
+    # The audience Atlas (Knox) accepts, never one this server accepts
+    # (ATLAS_TOKEN_EXCHANGE_AUDIENCE).
+    audience: ""
+    scope: ""
+    # TLS verification of the token endpoint (ATLAS_TOKEN_EXCHANGE_VERIFY): true or false. With
+    # `ca` set, true checks against that bundle.
+    verify: true
+    timeoutSeconds: null         # ATLAS_TOKEN_EXCHANGE_TIMEOUT_SECONDS (10)
+
+# The door: every caller's bearer token is verified against the provider's JWKS.
+auth:
+  # MCP_AUTH_ENABLED and MCP_AUTH_REQUIRED. Only `service` mode can run with either off, and
+  # NOTES then warns that every caller reads Atlas without a verified token.
+  enabled: true
+  required: true
+  # The provider's JWKS endpoint (MCP_JWKS_URL), over https. Required when auth is enabled.
+  jwksUrl: ""
+  # The issuer a token must carry (MCP_OIDC_ISSUER), required when auth is enabled.
+  issuer: ""
+  # The audience the provider gives tokens issued for this server (MCP_OIDC_AUDIENCE). This or
+  # `resourceUrl` is required when auth is enabled.
+  audience: ""
+  # This server's canonical URL, such as https://mcp-atlas.example.com/mcp (MCP_RESOURCE_URL).
+  # Its path must be the transport's endpoint (/mcp or /sse).
+  resourceUrl: ""
+  # The claim that names the user as Atlas and Ranger know them (MCP_JWT_USER_CLAIM); empty
+  # keeps `sub`. Keycloak's sub is a UUID: preferred_username is the usual choice.
+  userClaim: ""
+  # Signature algorithms a token may use (MCP_JWT_ALGORITHMS); empty keeps RS256.
+  algorithms: []
+  # Clock drift tolerance (MCP_JWT_LEEWAY_SECONDS); null keeps 30.
+  leewaySeconds: null
+  # Host header filter (MCP_ALLOWED_HOSTS), `host` or `host:port` entries; empty is off. Behind
+  # an Ingress or a Route, list its host and the Service's name for callers in the cluster
+  # (DNS rebinding protection).
+  allowedHosts: []
+
+# Limits of the tools; null keeps the server's default.
+limits:
+  callTimeoutSeconds: null       # MCP_CALL_TIMEOUT_SECONDS (60), every Atlas request of a call
+  searchLimit: null              # MCP_SEARCH_LIMIT (25), a page of a search by default
+  searchMaxLimit: null           # MCP_SEARCH_MAX_LIMIT (100), the largest page
+  searchMaxOffset: null          # MCP_SEARCH_MAX_OFFSET (10000), the furthest page
+  dslMaxChars: null              # MCP_DSL_MAX_CHARS (2000), the longest DSL query
+  queryMaxChars: null            # MCP_QUERY_MAX_CHARS (500), the longest search text
+  lineageDepth: null             # MCP_LINEAGE_DEPTH (3)
+  lineageMaxDepth: null          # MCP_LINEAGE_MAX_DEPTH (6)
+  lineageMaxEntities: null       # MCP_LINEAGE_MAX_ENTITIES (200)
+  maxRelations: null             # MCP_MAX_RELATIONS (200), related entities a relation
+  auditEvents: null              # MCP_AUDIT_EVENTS (25), events of get_entity_audit by default
+  auditEventsMax: null           # MCP_AUDIT_EVENTS_MAX (100)
+  textChars: null                # MCP_TEXT_CHARS (2000), one description or definition
+  maxResultBytes: null           # MCP_MAX_RESULT_BYTES (262144), one answer's JSON
+  # Tool calls one pod runs at once (MCP_MAX_CONCURRENT_CALLS, 32); past them a call is refused
+  # `busy` at once, never queued.
+  maxConcurrentCalls: null
+  # How many of them one caller may run at once (MCP_MAX_CONCURRENT_CALLS_PER_CALLER, 0: no
+  # limit of its own).
+  maxConcurrentCallsPerCaller: null
+  # Rate limits of tool calls, per pod (MCP_RATE_LIMIT_*): calls a minute (0 turns one off) and
+  # calls at once before the rate applies, for each verified caller (600 and 60) and for each
+  # client application (off; 600).
+  rateLimitCallerPerMinute: null
+  rateLimitCallerBurst: null
+  rateLimitClientPerMinute: null
+  rateLimitClientBurst: null
+  # /ready: the most seconds it waits for Atlas (MCP_READY_TIMEOUT_SECONDS, 3), under
+  # readinessProbe.timeoutSeconds, and how long its answer is kept: a failure
+  # (MCP_READY_CACHE_SECONDS, 5), and a success (MCP_READY_KEEP_SECONDS, 60).
+  readyTimeoutSeconds: null
+  readyCacheSeconds: null
+  readyKeepSeconds: null
+  # How long a client may take to send a request: its headers (MCP_REQUEST_HEADER_SECONDS, 30),
+  # then its whole body (MCP_REQUEST_BODY_SECONDS, 30). 0 sets no limit.
+  requestHeaderSeconds: null
+  requestBodySeconds: null
+
+# The Secret that holds the credentials, created beforehand (kubectl create secret, an external
+# secrets operator...). Only the keys the identity mode needs are mounted, each as a file the
+# server reads (the *_FILE settings), again when the Secret is rotated.
+existingSecret:
+  name: ""
+  keys:
+    # `jwt`: the token exchange client's secret (ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE).
+    tokenExchangeClientSecret: token-exchange-client-secret
+    # `service` with atlas.auth=basic (ATLAS_PASSWORD_FILE).
+    atlasPassword: atlas-password
+    # `service` with atlas.auth=knox (ATLAS_KNOX_TOKEN_FILE).
+    knoxToken: knox-token
+
+# An internal certificate authority (PEM bundle), from a ConfigMap or a Secret, mounted
+# read-only. It is used for Atlas (ATLAS_CA_BUNDLE), the token endpoint
+# (ATLAS_TOKEN_EXCHANGE_VERIFY) and, with `setSslCertFile`, for every other TLS client of the
+# process, the JWKS fetch included (SSL_CERT_FILE). SSL_CERT_FILE replaces the system store: the
+# bundle must then hold every authority the server needs.
+ca:
+  configMap: ""
+  secret: ""
+  key: ca.crt
+  setSslCertFile: true
+
+# Extra environment variables (an extension's own settings, for example), as container env
+# entries. Never a secret value: use valueFrom.secretKeyRef. A variable the chart writes in its
+# ConfigMap (ATLAS_URL, MCP_AUTH_ENABLED...) overrides the chart's value, and NOTES warns, naming
+# the value to set instead. extraEnvFrom comes before the chart's ConfigMap, so the chart's
+# settings win.
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# A limit reserves nothing; the requests do.
+resources:
+  requests:
+    cpu: 100m
+    memory: 160Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+# /health never touches Atlas, so a slow Atlas cannot get the server restarted.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: health
+  periodSeconds: 20
+  timeoutSeconds: 3
+  failureThreshold: 3
+# /ready asks Atlas (GET admin/status of each address) whether one is the active server.
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: health
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+startupProbe:
+  httpGet:
+    path: /health
+    port: health
+  periodSeconds: 2
+  failureThreshold: 30
+
+# A clean stop. On SIGTERM the server keeps serving `delaySeconds`, each answer closing its
+# connection, while the pod leaves the Service's endpoints and the load balancers; then it stops
+# accepting connections, ends the requests that carry no call, and gives the calls in flight
+# `timeoutSeconds` to end; past that, it cancels them, writes their audit lines and exits.
+shutdown:
+  delaySeconds: 5              # MCP_SHUTDOWN_DELAY_SECONDS
+  # MCP_SHUTDOWN_TIMEOUT_SECONDS. null: the longest a call may run, limits.callTimeoutSeconds
+  # (60 when null), or 120 when it is 0 (the server's rule).
+  timeoutSeconds: null
+  # Added to the grace period for the process to end after the cancels.
+  marginSeconds: 10
+
+# null: delaySeconds + the shutdown timeout + 2 s for the cancels + marginSeconds, 77 s with the
+# defaults. A value below that is warned of in NOTES.
+terminationGracePeriodSeconds: null
+
+# The MCP Service. NodePort or LoadBalancer publish the server in plain HTTP outside the cluster
+# (bearer tokens in clear): NOTES warns; put a TLS-terminating load balancer in front.
+service:
+  type: ClusterIP
+  annotations: {}
+  # The health port (/health, /ready, /metrics) is served by a second Service,
+  # `<fullname>-health`, always ClusterIP, for the helm test and metrics scraping. Ingress and
+  # Route only ever target the MCP port.
+  exposeHealthPort: true
+  # More ports, for a sidecar (see route.tls.termination), as Service port entries.
+  extraPorts: []
+  # `ClientIP` sends every connection of one client address to the same pod, for clients of a
+  # 2025 revision when server.statelessHttp is false, or with transport sse.
+  sessionAffinity: None
+  # How long the affinity lasts without traffic; null keeps Kubernetes' 10800 s.
+  sessionAffinityTimeoutSeconds: null
+
+# Prometheus Operator ServiceMonitor for /metrics on the health Service. Needs the
+# monitoring.coreos.com/v1 CRDs.
+serviceMonitor:
+  enabled: false
+  # Where the ServiceMonitor lives; empty: the release's namespace.
+  namespace: ""
+  # Labels the Prometheus instance selects ServiceMonitors by (release: prometheus...).
+  labels: {}
+  interval: 30s
+  scrapeTimeout: 10s
+  relabelings: []
+  metricRelabelings: []
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Example (ingress-nginx; its 60 s default read timeout would cut a long tool call):
+  #   annotations:
+  #     nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+  #   hosts:
+  #     - host: mcp-atlas.example.com
+  # Without `paths`, a host routes the transport's endpoint (/mcp or /sse), the protected
+  # resource metadata (/.well-known/oauth-protected-resource) when auth.resourceUrl is set,
+  # and /messages/ with sse.
+  hosts: []
+  # Without TLS here, terminate it in front: NOTES warns, since tokens would cross in clear.
+  tls: []
+
+# OpenShift Route (route.openshift.io/v1).
+route:
+  enabled: false
+  host: ""
+  # Empty routes every path of the MCP port.
+  path: ""
+  annotations:
+    # Long tool calls: above MCP_CALL_TIMEOUT_SECONDS (60 by default).
+    haproxy.router.openshift.io/timeout: 120s
+  tls:
+    # `edge`: the router terminates TLS and reaches the pod in plain HTTP. `reencrypt` needs a
+    # TLS listener in front of the server (a sidecar in `extraContainers` whose port is named in
+    # `targetPort` and listed in `service.extraPorts`).
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+    # A kubernetes.io/tls Secret the router may read (spec.tls.externalCertificate), or empty
+    # for the router's default certificate.
+    externalCertificate: ""
+    # `reencrypt`: the CA the router checks the backend against; empty uses the service CA.
+    destinationCACertificate: ""
+  # The Service port the Route targets; defaults to the MCP port.
+  targetPort: ""
+
+# Sidecars, for example a TLS listener for a reencrypt Route.
+extraContainers: []
+
+# NetworkPolicy: ingress to the MCP port only from the listed peers (and from the OpenShift
+# router when the Route is enabled), to the health port from the helm test and the listed
+# metrics peers; egress only to DNS, Atlas, the identity provider and the KDC. With
+# tests.enabled, a second policy limits the helm test pod to DNS and the server's health port.
+networkPolicy:
+  enabled: false
+  ingress:
+    # Peers allowed to reach the MCP port, such as the ingress controller's namespace:
+    #   - namespaceSelector:
+    #       matchLabels:
+    #         kubernetes.io/metadata.name: ingress-nginx
+    from: []
+    # Adds the OpenShift router's namespaces when `route.enabled` is true.
+    openshiftRouter: true
+  metrics:
+    # Peers allowed to read /metrics on the health port (Prometheus).
+    from: []
+  egress:
+    # Cluster DNS; the defaults cover Kubernetes (kube-system) and OpenShift (openshift-dns).
+    dns:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+        - port: 5353
+          protocol: UDP
+        - port: 5353
+          protocol: TCP
+    # The peers of Atlas, or of the Knox gateway in front of it (an ipBlock, or a namespace and
+    # pod selector), and the ports their pods listen on. Required when enabled.
+    atlas:
+      to: []
+      ports:
+        - port: 21443
+          protocol: TCP
+    # The identity provider's peers (JWKS and token endpoint). Required when auth is enabled.
+    identityProvider:
+      to: []
+      ports:
+        - port: 443
+          protocol: TCP
+    # The KDC's peers, with Kerberos (impersonation, or atlas.auth=kerberos). Required then.
+    kdc:
+      to: []
+      ports:
+        - port: 88
+          protocol: TCP
+        - port: 88
+          protocol: UDP
+    # Any other egress rule, as NetworkPolicy egress entries.
+    extra: []
+
+# With more than one replica, NOTES warns while it is off: a node drain could evict every
+# replica at once. maxUnavailable: 1 suits any number of replicas.
+podDisruptionBudget:
+  enabled: false
+  # One of the two; with both null, minAvailable is 1.
+  minAvailable: null
+  maxUnavailable: null
+
+# `soft` spreads the replicas over nodes when it can (preferred anti-affinity), `hard` requires
+# one replica per node; `""` sets none. Ignored when `affinity` is set.
+podAntiAffinity: soft
+affinity: {}
+nodeSelector: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+
+# helm test: calls /health (and /ready) through the Service, then runs `akko-mcp-atlas --check`
+# with the release's configuration.
+tests:
+  enabled: true
+  ready: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

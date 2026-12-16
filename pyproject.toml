@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "akko-mcp-atlas"
+version = "0.1.0"
+description = "Read-only MCP server for Apache Atlas: fifteen GET-only tools (search, entities, lineage, glossary, types), each request sent as the verified user (token exchange or Kerberos impersonation) or one named identity, bounded answers, one audit line per call."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+authors = [{ name = "AKKO", email = "contact@akko-ai.com" }]
+maintainers = [{ name = "AKKO", email = "contact@akko-ai.com" }]
+keywords = [
+  "mcp", "model-context-protocol", "apache-atlas", "atlas", "data-catalog", "lineage",
+  "data-governance", "glossary", "cloudera", "cdp", "knox", "ranger", "kerberos",
+  "ai-agents", "oidc", "jwt", "token-exchange", "llm",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Information Technology",
+  "Intended Audience :: System Administrators",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Database",
+  "Topic :: Security",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Typing :: Typed",
+]
+# Ranges, so that the server installs next to other tools; the container image installs the
+# exact versions of the lock requirements/image.txt, with their hashes.
+dependencies = [
+  "mcp[cli]>=2.2.0,<3",
+  "httpx>=0.28.1,<1",
+  "starlette>=1.6.0,<2",
+  "uvicorn>=0.52.4,<1",
+  "prometheus-client>=0.21.1,<1",
+  "PyJWT[crypto]>=2.15.0,<3",
+  "cryptography>=50.0.1",
+]
+
+[project.optional-dependencies]
+# ATLAS_AUTH=kerberos (the impersonation mode, or a Kerberos service account): the SPNEGO
+# bindings, built from source on a system with the Kerberos headers.
+kerberos = ["pyspnego[kerberos]>=0.11,<1"]
+# The tools, by name: their versions live in requirements/dev.txt only.
+test = ["pytest", "pytest-cov", "pyspnego"]
+dev = ["pytest", "pytest-cov", "pyspnego", "ruff", "mypy", "pip-audit"]
+# MCP_OTEL=on: the OpenTelemetry SDK and its OTLP/HTTP exporter (no gRPC).
+otel = ["opentelemetry-sdk>=1.45,<2", "opentelemetry-exporter-otlp-proto-http>=1.45,<2"]
+
+[project.scripts]
+akko-mcp-atlas = "akko_mcp_atlas.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/AKKO-p/akko-mcp-atlas"
+Documentation = "https://github.com/AKKO-p/akko-mcp-atlas#readme"
+Repository = "https://github.com/AKKO-p/akko-mcp-atlas"
+Issues = "https://github.com/AKKO-p/akko-mcp-atlas/issues"
+Changelog = "https://github.com/AKKO-p/akko-mcp-atlas/blob/main/CHANGELOG.md"
+AKKO = "https://akko-ai.com"
+
+# Packages are found, never listed, so that no sub-package can miss the wheel.
+[tool.setuptools.packages.find]
+include = ["akko_mcp_atlas", "akko_mcp_atlas.*"]
+
+[tool.setuptools.package-data]
+akko_mcp_atlas = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.mypy]
+ignore_missing_imports = true
+strict_optional = true
