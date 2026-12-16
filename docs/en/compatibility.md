@@ -7,16 +7,28 @@
 | | Supported |
 |---|---|
 | Python | 3.12, 3.13 (tested on both) |
-| Apache Atlas | 2.1 to 2.4 |
-| Apache Knox | optional; for the `jwt` mode, a topology that accepts a Bearer JWT |
+| Apache Atlas | 2.1 and 2.3, tested (see below); 2.2 and 2.4 serve the same REST v2 API, untested |
+| Apache Knox | optional; not yet tested against a running Knox (see below) |
 | Apache Atlas API | REST v2 (`/api/atlas/v2/...`) and `admin/version`, `admin/status`; `GET` only |
 | Identity providers | any OIDC provider that publishes a JWKS; OAuth 2.0 Token Exchange (RFC 8693) for the default `jwt` mode, such as Keycloak's standard token exchange |
 | Kerberos | MIT Kerberos, through `pyspnego` (the `kerberos` extra), for `impersonation` and a Kerberos service account |
 | MCP | transports `streamable-http`, `sse` and `stdio`, through the official `mcp` SDK 2.x |
 | Models | any: the server never talks to a model |
 
-During development, the server was run against containers of Apache Atlas 2.1.0 and 2.3.0. The
-endpoints it reads all belong to the v2 REST API of the Atlas versions above.
+## What has been tested, and what has not
+
+Only what was run against a real Atlas is listed as tested. The rest follows the documented API
+of Atlas and Knox, and is to be checked on your cluster before you rely on it.
+
+| Setup | State |
+|---|---|
+| `service` mode, Basic, direct to Apache Atlas 2.3.0 (container) | tested by the nightly integration (`integration/`): the fifteen tools, `/ready`, the audit |
+| `service` mode, Basic, direct to the Atlas 2.1 of a Hadoop distribution (TLS) | tested by hand: the tools, `/ready`, `--check --strict` |
+| `jwt` mode, token exchange with Keycloak | the exchange is tested by the nightly integration; the integration has no Knox, so Atlas refuses the exchanged token, as expected |
+| `jwt` mode through a Knox topology that accepts a Bearer JWT | not tested |
+| `service` mode through Knox (`cdp-proxy-api`, Basic) | not tested |
+| `impersonation` mode (Kerberos and `doAs`) | tested with doubles of SPNEGO and of Atlas only; not against a Kerberized Atlas |
+| Apache Atlas 2.2 and 2.4 | not tested |
 
 ## Addresses
 
@@ -24,10 +36,28 @@ endpoints it reads all belong to the v2 REST API of the Atlas versions above.
 
 | Path to Atlas | `ATLAS_URL` | Notes |
 |---|---|---|
-| through Knox | `https://<knox>:8443/gateway/<topology>/atlas` | the Knox topology that exposes Atlas; the `jwt` mode needs it to accept a Bearer JWT from your identity provider |
+| through Knox | `https://<knox>:8443/gateway/<topology>/atlas` | the Knox topology that exposes Atlas's API; the `jwt` mode needs it to accept a Bearer JWT from your identity provider |
+| through Knox on Cloudera CDP | `https://<knox>:8443/gateway/cdp-proxy-api/atlas` | the API topology, which takes Basic credentials (or a token); never `cdp-proxy`, see below |
 | direct, TLS | `https://<host>:21443` | Atlas's default TLS port; use the one your Atlas listens on |
+| direct, TLS, on Cloudera CDP | `https://<host>:31443` | the TLS port of Atlas on CDP (31000 without TLS) |
 | direct, plain | `http://<host>:21000` | Atlas's default port; accepted for `service` without a password or token, for Kerberos with a warning, and for any mode on a loopback address |
 | high availability | two addresses, comma-separated | the passive server's redirect to the active one is followed; a silent address is set aside |
+
+**A Knox topology for browsers does not serve this server.** A topology with single sign-on (on
+Cloudera CDP, `cdp-proxy`) answers a request without a browser session with a redirect to its
+login page. The server never follows a redirect out of `ATLAS_URL`: each call answers
+`permission` (`atlas redirected outside ATLAS_URL`), and `/ready` answers `atlas_unavailable`.
+Point `ATLAS_URL` at the topology made for API clients (on CDP, `cdp-proxy-api`), and check that
+it exposes Atlas: a topology without the `ATLAS` (or `ATLAS-API`) service answers 404 under
+`/atlas`. A quick check from the server's network, with the account's password read from the
+prompt:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -u "$ATLAS_USER" \
+  https://<knox>:8443/gateway/cdp-proxy-api/atlas/api/atlas/admin/version
+# 200: the topology exposes Atlas and takes the account; 401: the account; 302: an SSO topology;
+# 404: the topology does not expose Atlas
+```
 
 ## What each mode needs
 
