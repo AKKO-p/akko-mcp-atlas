@@ -107,7 +107,7 @@ AtlasClient : adresses HA, bascule, corps borné, codes Atlas
    │     impersonation → SPNEGO du compte du serveur + doAs=<sujet vérifié>
    │     service       → Basic, jeton Knox ou Kerberos (un seul compte)
    ▼
-Apache Atlas (direct ou via Knox cdp-proxy-api)
+Apache Atlas (direct ou via Knox)
 ```
 
 ### 3.1 Identité (`ATLAS_IDENTITY_MODE`)

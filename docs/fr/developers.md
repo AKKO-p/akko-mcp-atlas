@@ -29,7 +29,7 @@ flowchart TB
     Tools["Outils (lecture seule)<br/>vérification des arguments, mise en forme, nettoyage, bornes"]
     Identity["CallIdentity<br/>jwt : échange de jetons · impersonation : doAs · service : un compte"]
     AtlasClient["AtlasClient<br/>GET seulement, adresses HA, corps bornés, codes d'erreur d'Atlas"]
-    Atlas["Apache Atlas<br/>(direct ou via Knox cdp-proxy-api)"]
+    Atlas["Apache Atlas<br/>(direct ou via Knox)"]
 
     Client --> MW --> Gate --> Tools
     Tools --> Identity

@@ -189,7 +189,7 @@ Atlas et Ranger tiennent leurs propres pistes :
   une fenêtre de temps autour de `ts` moins `duration_ms`.
 - **L'audit des entités d'Atlas** (`get_entity_audit`) enregistre les changements, pas les
   lectures : ce serveur n'en fait aucun.
-- **L'audit de Knox**, en mode `jwt`, enregistre chaque requête passée par `cdp-proxy-api` avec
+- **L'audit de Knox**, en mode `jwt`, enregistre chaque requête passée par sa topologie avec
   l'utilisateur que nommait le jeton.
 
 En mode `service`, Atlas et Ranger voient un compte pour tous les appelants : seule la ligne de ce

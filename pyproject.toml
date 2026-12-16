@@ -14,7 +14,7 @@ authors = [{ name = "AKKO", email = "contact@akko-ai.com" }]
 maintainers = [{ name = "AKKO", email = "contact@akko-ai.com" }]
 keywords = [
   "mcp", "model-context-protocol", "apache-atlas", "atlas", "data-catalog", "lineage",
-  "data-governance", "glossary", "cloudera", "cdp", "knox", "ranger", "kerberos",
+  "data-governance", "glossary", "knox", "ranger", "kerberos",
   "ai-agents", "oidc", "jwt", "token-exchange", "llm",
 ]
 classifiers = [

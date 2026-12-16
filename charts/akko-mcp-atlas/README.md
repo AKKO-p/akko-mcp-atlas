@@ -50,7 +50,7 @@ kubectl create secret generic mcp-atlas-credentials \
 
 ```yaml
 atlas:
-  urls: [https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas]
+  urls: [https://knox.example.internal:8443/gateway/default/atlas]
   tokenExchange:
     url: https://idp.example.com/realms/data/protocol/openid-connect/token
     clientId: akko-mcp-atlas

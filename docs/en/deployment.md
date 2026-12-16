@@ -31,7 +31,7 @@ safe ones: each request runs as the caller (`jwt`), and the server refuses a req
 valid token.
 
 ```bash
-export ATLAS_URL=https://knox.example.com:8443/gateway/cdp-proxy-api/atlas
+export ATLAS_URL=https://knox.example.com:8443/gateway/default/atlas
 export ATLAS_CLUSTERS='{"hive": "cm", "iceberg": "cm"}'   # optional: Trino catalogs to Atlas clusters
 
 # Token verification: tokens issued for this server, checked against the IdP's JWKS
@@ -90,7 +90,7 @@ such as Claude Desktop:
       "args": ["akko-mcp-atlas"],
       "env": {
         "MCP_TRANSPORT": "stdio",
-        "ATLAS_URL": "https://knox.example.com:8443/gateway/cdp-proxy-api/atlas",
+        "ATLAS_URL": "https://knox.example.com:8443/gateway/default/atlas",
         "MCP_JWKS_URL": "https://idp.example.com/realms/data/protocol/openid-connect/certs",
         "MCP_OIDC_ISSUER": "https://idp.example.com/realms/data",
         "MCP_OIDC_AUDIENCE": "akko-mcp-atlas",
@@ -139,7 +139,7 @@ published by each release are signed ([Security](security.md#verifying-a-release
 docker build -t akko-mcp-atlas:0.1.0 .
 read -rs ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET && export ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET
 docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
-  -e ATLAS_URL=https://knox.example.com:8443/gateway/cdp-proxy-api/atlas \
+  -e ATLAS_URL=https://knox.example.com:8443/gateway/default/atlas \
   -e MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs \
   -e MCP_OIDC_ISSUER=https://idp.example.com/realms/data \
   -e MCP_OIDC_AUDIENCE=akko-mcp-atlas -e MCP_JWT_USER_CLAIM=preferred_username \
@@ -159,7 +159,7 @@ docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
   -e ATLAS_IDENTITY_MODE=impersonation -e ATLAS_AUTH=kerberos \
   -e ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM \
   -e ATLAS_KEYTAB=/keytabs/mcp-atlas.keytab \
-  -e ATLAS_URL=https://atlas.example.com:31443 \
+  -e ATLAS_URL=https://atlas.example.com:21443 \
   -e MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs \
   -e MCP_OIDC_ISSUER=https://idp.example.com/realms/data \
   -e MCP_OIDC_AUDIENCE=akko-mcp-atlas -e MCP_JWT_USER_CLAIM=preferred_username \
