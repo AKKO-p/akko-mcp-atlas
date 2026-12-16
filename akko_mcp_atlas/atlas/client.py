@@ -38,6 +38,10 @@ What an answer means:
   other than none, ``identity``, ``gzip`` or ``deflate``: ``AtlasAnswerTooLarge``, for this
   request alone. Only the body of a 200, 400, 403 or 404 is read.
 
+A 401 to a request sent with the server's own account (Basic or a Knox token) holds the
+account (`akko_mcp_atlas.atlas.account.AccountGuard`): its requests are refused without
+being sent, so that a wrong password does not lock the account in the directory behind Atlas.
+
 No request is retried on an answer: a 4xx is the answer. No message, log or exception
 holds an address, a user, an answer's text or a secret; each ``AtlasUnavailable`` logs one
 line, ``atlas unreachable``, word for word.
@@ -64,6 +68,7 @@ import httpx
 
 from .. import __version__
 from ..audit import current_call, time_allowed
+from .account import HELD, AccountGuard
 from .errors import (
     AtlasAnswerTooLarge,
     AtlasBadRequest,
@@ -283,9 +288,11 @@ class AtlasClient:
         transport: httpx.AsyncBaseTransport | None = None,
         observe: RequestObserver | None = None,
         failover: Callable[[], None] | None = None,
+        guard: AccountGuard | None = None,
     ) -> None:
         """Open the client; nothing is sent until the first ``get``. ``failover`` hears each
-        request that another address of ``ATLAS_URL`` takes over."""
+        request that another address of ``ATLAS_URL`` takes over. ``guard`` holds the
+        requests of the server's account after Atlas refused it (`AccountGuard`)."""
         self._settings = settings
         self._urls = settings.urls
         self._first = 0
@@ -311,6 +318,7 @@ class AtlasClient:
             else None
         )
         self._account = _AccountAuth(settings) if settings.auth in (BASIC, KNOX) else None
+        self.guard = guard if self._account is not None else None
         options = client_options(settings)
         if transport is not None:
             options.pop("proxy")
@@ -454,17 +462,24 @@ class AtlasClient:
             allowed, connect=min(allowed, self._settings.connect_timeout_seconds)
         )
         query = tuple(params) if params else None
+        auth: httpx.Auth | None = None if credentials.bearer else self._account
+        guard = self.guard if auth is not None else None
+        if guard is not None and guard.held():
+            raise AtlasRefused(HELD)  # never sent, nor counted: a held account is not tried
         request = self._http.build_request("GET", url, params=query, timeout=timeout)
         call = current_call()
         if call is not None:  # counted in its audit line, sent or not
             call.atlas_requests += 1
-        auth: httpx.Auth | None = self._account
         if credentials.bearer:
             request.headers["Authorization"] = f"Bearer {credentials.bearer}"
-            auth = None
         if self._kerberos is not None:
             request = await self._kerberos.answer(request)
         response = await self._http.send(request, auth=auth, stream=True)
+        if guard is not None:
+            if response.status_code == 401:
+                guard.refused(401)
+            elif response.is_success:
+                guard.accepted()
         try:
             body = bytearray()
             if response.status_code in _READ_BODY:
