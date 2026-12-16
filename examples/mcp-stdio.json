@@ -7,7 +7,7 @@
       ],
       "env": {
         "MCP_TRANSPORT": "stdio",
-        "ATLAS_URL": "https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas",
+        "ATLAS_URL": "https://knox.example.internal:8443/gateway/default/atlas",
         "MCP_JWKS_URL": "https://idp.example.com/realms/data/protocol/openid-connect/certs",
         "MCP_OIDC_ISSUER": "https://idp.example.com/realms/data",
         "MCP_OIDC_AUDIENCE": "akko-mcp-atlas",

@@ -9,7 +9,7 @@ flowchart LR
     Host["Hôte MCP<br/>(Claude, Cursor, VS Code, un agent)"]
     IdP["Fournisseur d'identité<br/>(OIDC, JWKS, échange de jetons)"]
     Server["akko-mcp-atlas"]
-    Knox["Knox<br/>(cdp-proxy-api)"]
+    Knox["Knox<br/>(topologie)"]
     Atlas["Apache Atlas"]
     Ranger["Ranger<br/>(politiques Atlas)"]
 
@@ -70,11 +70,11 @@ jetons, et rendez-lui accessible l'audience que Knox accepte. Avec Keycloak :
 - placez le nom d'utilisateur qu'Atlas et Ranger connaissent dans la claim que lit le serveur, et
   dans celle que lit Knox.
 
-Côté Knox, la topologie `cdp-proxy-api` doit accepter un JWT porteur de votre fournisseur
+Côté Knox, la topologie qui expose Atlas doit accepter un JWT porteur de votre fournisseur
 d'identité : son fournisseur de fédération JWT vérifie la signature (avec la clé publique ou le
 JWKS du fournisseur), l'émetteur et l'audience que vous demandez, et transmet à Atlas
-l'utilisateur qu'il nomme. Sa configuration diffère entre Knox 1.3.0 et Knox 2.1.0
-(CDP 7.3.2), et dans Cloudera Manager : vérifiez-la sur votre cluster. Sans Knox, ce mode demande
+l'utilisateur qu'il nomme. Sa configuration dépend de votre version de Knox et de
+l'outil qui l'administre : vérifiez-la sur votre cluster. Sans Knox, ce mode demande
 un Atlas qui vérifie lui-même les jetons porteurs.
 
 Le dossier [`integration/`](../../integration/) contient un realm Keycloak et un Atlas, lancés
@@ -104,12 +104,11 @@ export ATLAS_IDENTITY_MODE=impersonation
 export ATLAS_AUTH=kerberos
 export ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM
 export ATLAS_KEYTAB=/etc/security/keytabs/mcp-atlas.keytab
-export ATLAS_URL=https://atlas.example.com:31443
+export ATLAS_URL=https://atlas.example.com:21443
 ```
 
 Chaque requête porte `doAs=<appelant>` dans sa chaîne de requête. Atlas doit autoriser le
-principal du serveur à agir comme utilisateur proxy, dans `atlas-application.properties` (dans
-Cloudera Manager, par la soupape de sécurité d'Atlas), avec le nom court auquel le principal
+principal du serveur à agir comme utilisateur proxy, dans `atlas-application.properties`, avec le nom court auquel le principal
 correspond :
 
 ```text

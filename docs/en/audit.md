@@ -186,7 +186,7 @@ Ranger keep their own trails:
   `duration_ms`.
 - **Atlas's entity audit** (`get_entity_audit`) records changes, not reads: this server makes
   none.
-- **Knox's audit**, in `jwt` mode, records each request through `cdp-proxy-api` with the user the
+- **Knox's audit**, in `jwt` mode, records each request through its topology with the user the
   token named.
 
 In `service` mode, Atlas and Ranger see one account for every caller: only this server's line

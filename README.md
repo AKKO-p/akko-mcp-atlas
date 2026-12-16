@@ -13,8 +13,8 @@
 
 **Give your AI agents read-only access to the Apache Atlas catalogue, with each user's own rights.**
 
-akko-mcp-atlas is an [MCP](https://modelcontextprotocol.io) server for Apache Atlas, the data
-catalogue of Cloudera CDP. An agent can use it to search the catalogue, read an entity, describe
+akko-mcp-atlas is an [MCP](https://modelcontextprotocol.io) server for the Apache Atlas data
+catalogue. An agent can use it to search the catalogue, read an entity, describe
 a table by its Trino name with its columns, classifications and glossary terms, follow lineage,
 and read glossaries, types and relationships. Every tool reads: the server sends Atlas `GET`
 requests and nothing else. By default, each request reaches Atlas as the user the agent acts
@@ -98,7 +98,7 @@ These pages describe `main`. The documentation of a release is at its tag.
 | Page | What it covers |
 |---|---|
 | [Quickstart](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/quickstart.md) | a local Atlas, the server, a host, a first question |
-| [Compatibility](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/compatibility.md) | CDP, Atlas, Knox and Python versions, the addresses, what each mode needs |
+| [Compatibility](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/compatibility.md) | Atlas, Knox and Python versions, the addresses, what each mode needs |
 | [Deployment](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/deployment.md) | install and run, the transports, next to akko-mcp-trino, the container, Kubernetes |
 | [Identity](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/identity.md) | the three identity modes, Knox and token exchange, Kerberos and `doAs`, token verification |
 | [The tools](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/tools.md) | the fifteen tools, their arguments, their answers, their errors |
@@ -118,8 +118,7 @@ and [`SECURITY.md`](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/SECURITY.
 | | Supported |
 |---|---|
 | Python | 3.12, 3.13 |
-| Cloudera CDP | Atlas 2.1.0 with Knox 1.3.0, 7.3.2 (Atlas 2.4.0, Knox 2.1.0) |
-| Atlas | REST API v2, `GET` only; through Knox (`https://<knox>:8443/gateway/cdp-proxy-api/atlas`) or direct (`https://<host>:31443`, `http://<host>:21000`) |
+| Apache Atlas | 2.1 to 2.4, REST API v2, `GET` only; through Knox (`https://<knox>:8443/gateway/<topology>/atlas`) or direct (`https://<host>:21443`, `http://<host>:21000`) |
 | Identity providers | any OIDC provider that publishes a JWKS; OAuth 2.0 Token Exchange (RFC 8693) for the default `jwt` mode, such as Keycloak |
 | MCP | transports `streamable-http`, `sse` and `stdio`, through the official `mcp` SDK |
 | Models | any: the server never talks to a model |

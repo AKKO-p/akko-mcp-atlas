@@ -72,7 +72,7 @@ identity provider. The client secret is read from a file, never from the command
 ```bash
 docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
   -v "$PWD/client-secret:/run/secrets/client-secret:ro" \
-  -e ATLAS_URL=https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas \
+  -e ATLAS_URL=https://knox.example.internal:8443/gateway/default/atlas \
   -e MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs \
   -e MCP_OIDC_ISSUER=https://idp.example.com/realms/data \
   -e MCP_OIDC_AUDIENCE=akko-mcp-atlas -e MCP_JWT_USER_CLAIM=preferred_username \

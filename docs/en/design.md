@@ -126,7 +126,7 @@ AtlasClient: HA addresses, failover, bounded body, Atlas codes
    │     impersonation → SPNEGO of the server's account + doAs=<verified subject>
    │     service       → Basic, Knox token or Kerberos (one account)
    ▼
-Apache Atlas (direct or through Knox cdp-proxy-api)
+Apache Atlas (direct or through Knox)
 ```
 
 ### 3.1 Identity (`ATLAS_IDENTITY_MODE`)
