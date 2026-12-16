@@ -583,14 +583,14 @@ def test_an_entity_by_name_atlas_does_not_hold_is_not_found():
     assert out["kind"] == "not_found"
 
 
-# describe_table
+# describe_catalog_table
 
 
 def test_a_table_is_described_by_its_trino_name_with_its_columns():
     """catalog.schema.table becomes schema.table@cluster; the columns come in their
     position, with type, description, classifications and terms, and leave the relations."""
     mcp, audit, fake, _ = atlas_tools()
-    out = run(mcp, "describe_table", table="Hive.Sales.ORDERS")
+    out = run(mcp, "describe_catalog_table", table="Hive.Sales.ORDERS")
     assert out["columns"] == [
         {
             "name": "customer_id",
@@ -620,7 +620,7 @@ def test_a_table_of_the_second_type_is_found_after_the_first_answers_404_or_400(
             }
         )
         mcp, audit, _, _ = atlas_tools(fake)
-        out = run(mcp, "describe_table", table="hive.sales.orders")
+        out = run(mcp, "describe_catalog_table", table="hive.sales.orders")
         assert out["guid"] == TABLE_GUID
         assert fake.paths() == [
             "/api/atlas/v2/entity/uniqueAttribute/type/hive_table",
@@ -633,7 +633,7 @@ def test_a_table_no_type_holds_is_not_found_naming_the_types():
     """Every type of ATLAS_TABLE_TYPES answers 404: not_found."""
     fake = FakeAtlas({"/v2/entity/uniqueAttribute/type/hive_table": error(404, "ATLAS-404-00-007")})
     mcp, _, _, _ = atlas_tools(fake, env={"ATLAS_TABLE_TYPES": "hive_table, iceberg_table"})
-    out = run(mcp, "describe_table", table="hive.sales.nope")
+    out = run(mcp, "describe_catalog_table", table="hive.sales.nope")
     assert out["kind"] == "not_found"
     assert "'sales.nope@cm'" in out["error"] and "hive_table, iceberg_table" in out["error"]
 
@@ -641,10 +641,10 @@ def test_a_table_no_type_holds_is_not_found_naming_the_types():
 def test_a_catalog_mapped_to_no_cluster_is_refused_before_any_request():
     """A catalog outside ATLAS_CLUSTERS: invalid_argument, pointing at get_entity_by_name."""
     mcp, _, fake, _ = atlas_tools()
-    out = run(mcp, "describe_table", table="iceberg.sales.orders")
+    out = run(mcp, "describe_catalog_table", table="iceberg.sales.orders")
     assert out["kind"] == "invalid_argument"
     assert "ATLAS_CLUSTERS" in out["error"] and "get_entity_by_name" in out["error"]
-    assert run(mcp, "describe_table", table="hive.sales")["kind"] == "invalid_argument"
+    assert run(mcp, "describe_catalog_table", table="hive.sales")["kind"] == "invalid_argument"
     assert fake.requests == []
 
 
@@ -652,7 +652,7 @@ def test_another_failure_of_atlas_stops_the_lookup():
     """A refusal on the first type is told at once, the second never asked."""
     fake = FakeAtlas({"/v2/entity/uniqueAttribute/type/hive_table": error(403, "ATLAS-403")})
     mcp, _, _, _ = atlas_tools(fake)
-    assert run(mcp, "describe_table", table="hive.sales.orders")["kind"] == "permission"
+    assert run(mcp, "describe_catalog_table", table="hive.sales.orders")["kind"] == "permission"
     assert len(fake.requests) == 1
 
 
@@ -669,12 +669,12 @@ def test_a_table_whose_only_relation_is_its_columns_answers_no_relations():
         },
     }
     mcp, _, _, _ = atlas_tools(FakeAtlas({"/v2/entity/uniqueAttribute/type/hive_table": doc}))
-    out = run(mcp, "describe_table", table="hive.s.t")
+    out = run(mcp, "describe_catalog_table", table="hive.s.t")
     assert "relations" not in out
     assert out["columns"] == [{"name": "id", "guid": "c1"}]
     doc["entity"]["relationshipAttributes"] = {"columns": [{"guid": "c1"}]}
     mcp, _, _, _ = atlas_tools(FakeAtlas({"/v2/entity/uniqueAttribute/type/hive_table": doc}))
-    out = run(mcp, "describe_table", table="hive.s.t")
+    out = run(mcp, "describe_catalog_table", table="hive.s.t")
     assert out["columns"] == [{"guid": "c1"}] and "relations" not in out
 
 
@@ -683,14 +683,14 @@ def test_a_table_without_columns_keeps_its_relations():
     doc = table_entity()
     doc["entity"]["relationshipAttributes"].pop("columns")
     mcp, _, _, _ = atlas_tools(FakeAtlas({"/v2/entity/uniqueAttribute/type/hive_table": doc}))
-    out = run(mcp, "describe_table", table="hive.sales.orders")
+    out = run(mcp, "describe_catalog_table", table="hive.sales.orders")
     assert "columns" not in out and set(out["relations"]) == {"db"}
 
 
 def test_the_columns_of_a_table_are_bounded():
     """MCP_MAX_RELATIONS bounds the columns too, counted in columns_cut."""
     mcp, _, _, _ = atlas_tools(max_relations=1)
-    out = run(mcp, "describe_table", table="hive.sales.orders")
+    out = run(mcp, "describe_catalog_table", table="hive.sales.orders")
     assert [c["name"] for c in out["columns"]] == ["customer_id"] and out["columns_cut"] == 1
 
 
@@ -1169,7 +1169,7 @@ class _DownAtlas(FakeAtlas):
     "name, args",
     [
         ("get_entity_by_name", {"type_name": "hive_table", "qualified_name": "x"}),
-        ("describe_table", {"table": "hive.s.t"}),
+        ("describe_catalog_table", {"table": "hive.s.t"}),
         ("get_entity_classifications", {"guid": "g"}),
         ("get_entity_audit", {"guid": "g"}),
         ("get_lineage", {"guid": "g"}),

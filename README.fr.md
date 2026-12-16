@@ -63,7 +63,7 @@ en mode `service`, pour le compte que vous lui donnez.
 - **Le texte du catalogue n'est pas fiable.** Les caractères invisibles et de contrôle sont
   retirés de ce que contient Atlas, les textes sont coupés, et la description de chaque outil
   demande au modèle de lire le texte du catalogue comme une donnée, jamais comme une instruction.
-- **Noms Trino.** `describe_table` prend `catalogue.schéma.table` et lit
+- **Noms Trino.** `describe_catalog_table` prend `catalogue.schéma.table` et lit
   `schéma.table@cluster` par `ATLAS_CLUSTERS` ; chaque entité de table répond ses `trino_names`.
   Un agent passe d'[akko-mcp-trino](https://github.com/AKKO-p/akko-mcp-trino) au catalogue et
   retour sans deviner.

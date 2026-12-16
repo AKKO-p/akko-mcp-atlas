@@ -161,7 +161,7 @@ serve another: Atlas takes the user from the session and would ignore `doAs`.
 | Group (`MCP_TOOLSETS`) | Tools |
 |---|---|
 | `search` | `search_entities` (basic search: type, text, classification, term, pagination), `search_dsl` (DSL bounded in length) |
-| `entity` | `get_entity`, `get_entity_by_name`, `describe_table` (Trino name `catalog.schema.table`), `get_entity_classifications`, `get_entity_audit` |
+| `entity` | `get_entity`, `get_entity_by_name`, `describe_catalog_table` (Trino name `catalog.schema.table`), `get_entity_classifications`, `get_entity_audit` |
 | `lineage` | `get_lineage` (depth and nodes bounded) |
 | `glossary` | `list_glossaries`, `get_glossary`, `get_term` |
 | `types` | `list_types`, `get_type` |
@@ -177,7 +177,7 @@ Common rules:
   characters are removed, then the text is cut (`MCP_TEXT_CHARS`).
 - The JSON answer is capped (`MCP_MAX_RESULT_BYTES`). Beyond it, lists are cut, and `truncated`
   and `truncated_reason` say so.
-- Full names are shared with akko-mcp-trino. `describe_table` accepts `catalog.schema.table` and
+- Full names are shared with akko-mcp-trino. `describe_catalog_table` accepts `catalog.schema.table` and
   every table also answers `trino_names` (the list of its Trino names) when `ATLAS_CLUSTERS` allows the mapping.
 - Errors: `{"error", "kind"}`, with the kinds `not_found`, `permission`, `invalid_argument`,
   `unavailable`, `time_budget`, `busy`, `rate_limited` and `too_large`.
