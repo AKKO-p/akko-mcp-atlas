@@ -124,6 +124,12 @@ class Metrics:
             "or in the header of a trusted proxy)",
             registry=self.registry,
         )
+        self.account_held = Gauge(
+            "mcp_atlas_account_held",
+            "1 while Atlas refused the server's own account (401) and the server sends nothing "
+            "with it, until the hold ends or its secret file changes; 0 otherwise",
+            registry=self.registry,
+        )
         self.ready_checks = Counter(
             "mcp_atlas_ready_checks_total",
             "Readiness probes (/ready), by result: ready, or the code of the reason",

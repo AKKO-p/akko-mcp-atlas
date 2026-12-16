@@ -22,6 +22,7 @@ import os
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence, Tuple
 
 from . import __version__, spans
+from .atlas.account import AccountGuard
 from .atlas.client import AtlasClient
 from .atlas.identity import CallIdentity
 from .atlas.settings import AtlasSettings, read_settings
@@ -281,7 +282,14 @@ def build_server(
         gate = CallGate.from_config(config, metrics)
     observe = metrics.atlas_request if metrics is not None else None
     failover = metrics.failed_over if metrics is not None else None
-    client = AtlasClient(settings, transport=transport, observe=observe, failover=failover)
+    guard = AccountGuard(
+        settings.secret_stamp,
+        trial_seconds=settings.timeout_seconds,
+        observe=metrics.account_held.set if metrics is not None else None,
+    )
+    client = AtlasClient(
+        settings, transport=transport, observe=observe, failover=failover, guard=guard
+    )
     identity = CallIdentity(settings, exchange)
     if audit is not None:
         for ext in exts:
