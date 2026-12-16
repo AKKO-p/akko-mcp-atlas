@@ -95,7 +95,7 @@ def test_an_answer_that_still_does_not_fit_has_its_long_texts_cut():
     """With nothing left to cut in its lists, text values past 200 characters are cut to
     200; shorter ones and other values stay."""
     answer = {"text": "t" * 5000, "short": "s", "n": 1, "rows": []}
-    out = bounded(answer, 100, ("rows",))
+    out = bounded(answer, 400, ("rows",))
     assert out["text"] == "t" * 200 and out["short"] == "s" and out["n"] == 1
     assert out["truncated"] is True
 

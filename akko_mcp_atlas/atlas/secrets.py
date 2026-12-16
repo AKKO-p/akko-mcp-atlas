@@ -27,18 +27,25 @@ class FileSecret:
     def value(self) -> str:
         """Return the secret, read again if the file changed since the last read.
 
-        A file rotated to an empty or undecodable content keeps the last good value and
-        logs one warning, with the setting and the path only. Raises ``OSError`` when the
-        file cannot be read, and ``UnicodeError`` (without text) when the first read cannot
-        be decoded.
+        A file rotated to an empty or undecodable content, or gone for a while (a mounted
+        secret between two versions), keeps the last good value and logs one warning, with
+        the setting and the path only. Without a good value, raises ``OSError`` naming the
+        setting, never the path, when the file cannot be read, and ``UnicodeError`` (without
+        text) when it cannot be decoded.
         """
         with self._lock:
-            seen = _identity(os.stat(self._path))
-            if seen == self._seen:
-                return self._value
             try:
+                seen = _identity(os.stat(self._path))
+                if seen == self._seen:
+                    return self._value
                 with open(self._path, encoding="utf-8") as handle:
                     content = handle.read().strip()
+            except OSError:
+                if not self._value:
+                    raise OSError(f"{self._name}: the secret file cannot be read") from None
+                if self._seen is not None:
+                    self._keep(None, "cannot be read")
+                return self._value
             except UnicodeError:
                 if not self._value:
                     raise UnicodeError("the secret file cannot be decoded") from None
@@ -50,7 +57,7 @@ class FileSecret:
             self._value, self._seen = content, seen
             return self._value
 
-    def _keep(self, seen: tuple[int, int, int, int], why: str) -> None:
+    def _keep(self, seen: tuple[int, int, int, int] | None, why: str) -> None:
         self._seen = seen
         log.warning(
             "%s: the file %r %s after a change; the last good value is still served",

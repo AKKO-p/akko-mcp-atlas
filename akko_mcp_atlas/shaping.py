@@ -4,14 +4,15 @@ Atlas answers documents made for its own UI: every attribute of an entity, the f
 it refers to, internal fields. An agent needs a few of them, and every byte it reads costs.
 `Shaper` keeps what describes an object (its name, type, status, description, owner,
 classifications, glossary terms, scalar attributes and the objects it relates to, by name),
-drops what is empty, and bounds every list (``MCP_MAX_RELATIONS``, counted in
-``<name>_cut``) and every text (``MCP_TEXT_CHARS``, named in ``cut``).
+drops what is empty, and bounds every list (``MCP_MAX_RELATIONS``), every mapping of names
+(``MAX_FIELDS``), each counted in ``<name>_cut``, and every text (``MCP_TEXT_CHARS``, named in
+``cut``).
 
 Every text Atlas holds is untrusted: a description is written by anyone who may edit the
 catalogue, and an agent reads it. Control, format and separator characters are removed
 (newline and tab kept: `akko_mcp_atlas.text`), so that no hidden instruction, bidirectional
-override or zero-width text reaches the agent unseen; a name longer than ``NAME_CHARS`` is
-dropped whole, never cut.
+override or zero-width text reaches the agent unseen; a name longer than ``NAME_CHARS`` (a
+qualified name: ``QUALIFIED_NAME_CHARS``) is dropped whole, never cut.
 """
 
 from __future__ import annotations
@@ -20,13 +21,17 @@ import datetime as dt
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from .text import clean_name, clean_text
+from .text import QUALIFIED_NAME_CHARS, clean_name, clean_text
 
 # The attributes an entity's answer names at its top level, not among its attributes.
 _NAMED = ("qualifiedName", "name", "description", "owner", "userDescription")
 # Atlas's own fields of an object reference, of which a reference keeps these.
 _STATUS_ACTIVE = "ACTIVE"
 _JSON_SCALARS = (str, int, float, bool)
+# The most entries an answer keeps of a mapping of names (an entity's attributes, its
+# relations, its custom attributes, a group of business metadata): an entity type rarely
+# defines more, and each may be up to a list of texts.
+MAX_FIELDS = 200
 
 
 def _object(value: Any) -> Mapping[str, Any]:
@@ -74,10 +79,12 @@ class Shaper:
         text_chars: int,
         max_relations: int,
         trino_names: Any = None,
+        max_fields: int = MAX_FIELDS,
     ) -> None:
         """Hold the bounds."""
         self.text_chars = text_chars
         self.max_relations = max_relations
+        self.max_fields = max_fields
         self._trino_names = trino_names
 
     # Texts and names.
@@ -96,6 +103,12 @@ class Shaper:
     def name(value: Any) -> str:
         """A name Atlas holds, cleaned; dropped when too long or not text."""
         return clean_name(value) if isinstance(value, str) else ""
+
+    @staticmethod
+    def qualified(value: Any) -> str:
+        """A qualified name Atlas holds, cleaned; dropped past ``QUALIFIED_NAME_CHARS`` or
+        when not text."""
+        return clean_name(value, QUALIFIED_NAME_CHARS) if isinstance(value, str) else ""
 
     def names(self, values: Any) -> list[str]:
         """The names of a list, cleaned, the empty ones dropped."""
@@ -130,7 +143,7 @@ class Shaper:
                 "guid": self.name(ref.get("guid")),
                 "type": self.name(ref.get("typeName")),
                 "name": self.name(ref.get("displayText")),
-                "qualified_name": self.name(unique.get("qualifiedName")),
+                "qualified_name": self.qualified(unique.get("qualifiedName")),
                 "status": self.name(status) if status and status != _STATUS_ACTIVE else "",
                 "relationship_status": self.name(ref.get("relationshipStatus"))
                 if ref.get("relationshipStatus") not in (None, _STATUS_ACTIVE)
@@ -142,7 +155,7 @@ class Shaper:
         """An entity header (a search's or a lineage's): what names and describes it."""
         attributes = _object(header.get("attributes"))
         cut: list[str] = []
-        qualified = self.name(attributes.get("qualifiedName"))
+        qualified = self.qualified(attributes.get("qualifiedName"))
         out = compact(
             {
                 "guid": self.name(header.get("guid")),
@@ -174,15 +187,30 @@ class Shaper:
 
     def scalars(self, values: Any, prefix: str, cut: list[str]) -> dict[str, Any]:
         """The scalar values of the object ``values``, by cleaned name, each as `scalar`
-        keeps it (``prefix`` names them in ``cut``); a name or a value left out, or an empty
-        text, is absent."""
+        keeps it (``prefix`` names them in ``cut``, by their cleaned name); a name or a value
+        left out, or an empty text, is absent. ``max_fields`` values at most: past them,
+        ``prefix`` followed by ``*`` is in ``cut``."""
         out: dict[str, Any] = {}
         for key, value in _object(values).items():
             name = self.name(key)
-            kept = self.scalar(value, f"{prefix}{key}", cut) if name else None
-            if kept is not None and kept != "":
-                out[name] = kept
+            kept = self.scalar(value, f"{prefix}{name}", cut) if name else None
+            if kept is None or kept == "":
+                continue
+            if len(out) == self.max_fields:
+                cut.append(f"{prefix}*")
+                break
+            out[name] = kept
         return out
+
+    def bounded_mapping(self, out: dict[str, Any], key: str, values: Mapping[str, Any]) -> None:
+        """Put ``values`` in ``out[key]``, its first ``max_fields`` entries, the others
+        counted in ``out[key + "_cut"]``; nothing when it is empty."""
+        if not values:
+            return
+        names = list(values)
+        out[key] = {name: values[name] for name in names[: self.max_fields]}
+        if len(names) > self.max_fields:
+            out[f"{key}_cut"] = len(names) - self.max_fields
 
     # Entities.
 
@@ -220,7 +248,7 @@ class Shaper:
         attributes = _object(entity.get("attributes"))
         guid = self.name(entity.get("guid"))
         cut: list[str] = []
-        qualified = self.name(attributes.get("qualifiedName"))
+        qualified = self.qualified(attributes.get("qualifiedName"))
         out = compact(
             {
                 "guid": guid,
@@ -247,6 +275,7 @@ class Shaper:
         )
         scalars: dict[str, Any] = {}
         relations: dict[str, Any] = {}
+        relations_cut: dict[str, int] = {}
         for source in (attributes, _object(entity.get("relationshipAttributes"))):
             for key, value in source.items():
                 name = self.name(key)
@@ -260,15 +289,16 @@ class Shaper:
                     self.bounded_list(group, name, (self.reference(r) for r in refs))
                     relations[name] = group[name]
                     if f"{name}_cut" in group:
-                        relations[f"{name}_cut"] = group[f"{name}_cut"]
+                        relations_cut[f"{name}_cut"] = group[f"{name}_cut"]
                 else:
                     kept = self.scalar(value, name, cut)
                     if kept is not None and kept != "" and kept != []:
                         scalars[name] = kept
-        if scalars:
-            out["attributes"] = scalars
-        if relations:
-            out["relations"] = relations
+        self.bounded_mapping(out, "attributes", scalars)
+        self.bounded_mapping(out, "relations", relations)
+        for name in out.get("relations", {}).copy():
+            if f"{name}_cut" in relations_cut:
+                out["relations"][f"{name}_cut"] = relations_cut[f"{name}_cut"]
         self.bounded_list(
             out,
             "classifications",
@@ -288,19 +318,17 @@ class Shaper:
             ),
         )
         business = {
-            self.name(group): self.scalars(values, f"business.{group}.", cut)
+            self.name(group): self.scalars(values, f"business.{self.name(group)}.", cut)
             for group, values in _object(entity.get("businessAttributes")).items()
             if self.name(group)
         }
-        if any(business.values()):
-            out["business_metadata"] = {k: v for k, v in business.items() if v}
+        self.bounded_mapping(out, "business_metadata", {k: v for k, v in business.items() if v})
         custom = {
-            self.name(k): self.text(v, f"custom.{k}", cut)
+            self.name(k): self.text(v, f"custom.{self.name(k)}", cut)
             for k, v in _object(entity.get("customAttributes")).items()
             if self.name(k)
         }
-        if custom:
-            out["custom_attributes"] = custom
+        self.bounded_mapping(out, "custom_attributes", custom)
         if cut:
             out["cut"] = sorted(set(cut))
         return out

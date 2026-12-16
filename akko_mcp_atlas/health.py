@@ -14,7 +14,7 @@ challenge) is reachable, and taken as ready: the probe cannot do more without a 
 Nothing /ready does blocks the event loop /health answers on: the probe runs in a thread of
 its own, bounded by ``MCP_READY_TIMEOUT_SECONDS``. A failure is kept
 ``MCP_READY_CACHE_SECONDS`` and a success ``MCP_READY_KEEP_SECONDS``, and a request Atlas
-answered for a tool since (``answered_at`` of the client) is as good a proof as a probe. A
+served (a 2xx) for a tool since (``answered_at`` of the client) is as good a proof as a probe. A
 failed /ready answers a stable code (``READINESS_CODES``), never what Atlas said; the
 exception goes to the server's log, once each time the result changes. The probes have their
 own counter, by result (``mcp_atlas_ready_checks_total``).

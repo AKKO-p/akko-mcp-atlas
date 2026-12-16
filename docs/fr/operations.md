@@ -170,8 +170,8 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
   que le serveur n'envoie pas (Knox devant le mode `jwt`, un défi Kerberos) est joignable, et
   tenue pour prête : la sonde ne peut pas faire plus sans appelant. La sonde tourne dans un thread
   à elle, une à la fois, attendue `MCP_READY_TIMEOUT_SECONDS` (3) au plus ; un échec est gardé
-  `MCP_READY_CACHE_SECONDS` (5), un succès `MCP_READY_KEEP_SECONDS` (60), et une requête à
-  laquelle Atlas a répondu pour un outil entre-temps compte comme un succès. En cas d'échec,
+  `MCP_READY_CACHE_SECONDS` (5), un succès `MCP_READY_KEEP_SECONDS` (60), et une requête
+  qu'Atlas a servie pour un outil entre-temps (un 2xx, jamais un refus) compte comme un succès. En cas d'échec,
   `/ready` renvoie `503` avec `{"status": "error", "reason": "<code>"}`, jamais ce qu'a dit Atlas :
 
   | Code | Sens |

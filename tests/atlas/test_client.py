@@ -448,8 +448,15 @@ def test_observe_hears_the_duration():
 
 
 def test_answered_at_follows_the_last_answer():
-    """``answered_at`` moves on each answer of an address, a 4xx included, not on an outage."""
-    fake = FakeAtlas({"/down": httpx.Response(503)})
+    """``answered_at`` moves on each answer that serves, never on an outage nor a refusal or a
+    4xx: an account Atlas refuses keeps no request answering as proof that Atlas is ready."""
+    fake = FakeAtlas(
+        {
+            "/down": httpx.Response(503),
+            "/refused": httpx.Response(401),
+            "/admin/version": {"Version": "2.4.0"},
+        }
+    )
     client = build(fake)
     assert client.answered_at is None
 
@@ -457,10 +464,13 @@ def test_answered_at_follows_the_last_answer():
         try:
             with pytest.raises(AtlasUnavailable):
                 await client.get("/down")
-            assert client.answered_at is None
-            before = time.monotonic()
             with pytest.raises(AtlasNotFound):
                 await client.get("/nope")
+            with pytest.raises(PermissionError):
+                await client.get("/refused")
+            assert client.answered_at is None
+            before = time.monotonic()
+            await client.get("/admin/version")
             return before
         finally:
             await client.aclose()

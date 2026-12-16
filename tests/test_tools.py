@@ -16,7 +16,6 @@ from akko_mcp_atlas.tooling import UNTRUSTED_NOTE
 from akko_mcp_atlas.tools import (
     TITLES,
     _function,
-    _select_rows,
     check_guid,
     check_range,
     check_text,
@@ -304,7 +303,8 @@ def test_a_search_answer_past_the_byte_bound_loses_entities_and_says_so():
     assert len(raw.encode()) <= 4096
     assert out["truncated"] is True and out["truncated_reason"] == "bytes"
     assert out["entities_cut"] == 100 - len(out["entities"]) > 0
-    assert out["count"] == 100 and out["next_offset"] == 100
+    # The page goes on where it was cut: no entity is skipped.
+    assert out["count"] == len(out["entities"]) and out["next_offset"] == len(out["entities"])
     event = audit.events[-1]
     assert event.truncated and event.truncated_reason == "bytes"
 
@@ -362,10 +362,11 @@ def test_a_dsl_select_answers_columns_and_rows():
 
 def test_select_rows_needs_names_and_values():
     """No attributes, or names or values that are no lists: no select."""
-    assert _select_rows(None, 5) is None
-    assert _select_rows({"name": "x", "values": []}, 5) is None
-    assert _select_rows({"name": [], "values": "x"}, 5) is None
-    assert _select_rows({"name": [], "values": []}, 5) == {"columns": [], "rows": []}
+    select_rows = atlas_tools(FakeAtlas())[3]._select_rows
+    assert select_rows(None, 5) is None
+    assert select_rows({"name": "x", "values": []}, 5) is None
+    assert select_rows({"name": [], "values": "x"}, 5) is None
+    assert select_rows({"name": [], "values": []}, 5) == {"columns": [], "rows": []}
 
 
 def test_a_dsl_query_atlas_cannot_parse_answers_a_fixed_message():
@@ -859,7 +860,8 @@ def test_the_glossaries_are_listed_with_their_count_of_terms():
                 "description": "The business terms",
                 "term_count": 1,
             }
-        ]
+        ],
+        "count": 1,
     }
     assert dict(fake.last().url.params) == {"limit": "25", "offset": "0", "sort": "ASC"}
     assert audit.events[-1].entities == (GLOSSARY_GUID,) and not audit.events[-1].truncated
@@ -877,7 +879,7 @@ def test_a_full_page_of_glossaries_says_where_the_next_one_starts():
 def test_glossaries_of_an_odd_shape_answer_none():
     """A mapping instead of a list."""
     mcp, _, _, _ = atlas_tools(FakeAtlas({"/v2/glossary": {"x": 1}}))
-    assert run(mcp, "list_glossaries") == {"glossaries": []}
+    assert run(mcp, "list_glossaries") == {"glossaries": [], "count": 0}
     assert run(mcp, "list_glossaries", limit=1000)["kind"] == "invalid_argument"
 
 

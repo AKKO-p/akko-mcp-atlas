@@ -28,7 +28,6 @@ from akko_mcp_atlas.errors import MAX_ERROR_CHARS, explain_error
         (AtlasBadRequest("bad query", "ATLAS-400-00-014"), "invalid_argument"),
         (ValueError("guid must be an Atlas GUID"), "invalid_argument"),
         (AtlasError("other"), "other"),
-        (RuntimeError("boom"), "other"),
     ],
 )
 def test_each_error_has_the_kind_an_agent_acts_on(exc, kind):
@@ -36,7 +35,13 @@ def test_each_error_has_the_kind_an_agent_acts_on(exc, kind):
 
 
 def test_an_error_without_a_message_is_named_by_its_class():
-    assert explain_error(RuntimeError())["error"] == "RuntimeError"
+    assert explain_error(ValueError())["error"] == "ValueError"
+
+
+def test_an_unforeseen_failure_names_its_type_never_its_text():
+    """Its text may hold an address, a path or a token's piece: only the type is said."""
+    out = explain_error(RuntimeError("https://idp.internal/token refused s3cret"))
+    assert out == {"error": "the call failed (RuntimeError)", "kind": "other"}
 
 
 def test_a_long_message_is_cut_and_says_so():

@@ -6,6 +6,36 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `describe_table` is renamed `describe_catalog_table`, so that an agent attached to this server
+  and to akko-mcp-trino sees no two tools of one name.
+- A `select` of `search_dsl` counts and pages its rows (`count`, `next_offset`); `list_glossaries`
+  answers `count`.
+
+### Fixed
+
+- `MCP_MAX_RESULT_BYTES` now holds for every answer: mappings of names keep 200 entries, texts are
+  cut at any depth and the largest fields dropped (each counted in `<field>_cut`), and an answer
+  that cannot fit is a `too_large` error.
+- A page cut to fit its byte bound gives the `next_offset` where it was cut; items were skipped.
+- The columns and cells of a DSL `select`, the fields of a type's attributes and the ends of
+  lineage edges are cleaned of hidden characters and bounded like any catalogue text.
+- `cut` names a field by its cleaned name, never the raw key Atlas sent.
+- A qualified name of up to 1024 characters (an HDFS or S3 path) is served; it was dropped past
+  256.
+- The identity provider out of reach or silent during a token exchange answers `unavailable`;
+  any failure the server did not foresee answers `other` with its type only. Both crashed the
+  call.
+- JSON nested past what the parser reads, and Atlas fields of an unexpected shape, answer an
+  error or are ignored instead of crashing the call.
+- A secret file gone for a while (a mounted secret between two versions) keeps serving the last
+  value; its path never reaches an agent.
+- Only an Atlas error code of Atlas's own form (`ATLAS-404-00-005`) is read from an answer.
+- `/ready` counts only an answer that serves as proof that Atlas answers: a refused account no
+  longer keeps it green.
+- The examples name the Atlas cluster `primary` (Apache Atlas's default).
+
 ## [0.1.0] - 2026-12-16
 
 The first release: a read-only MCP server for Apache Atlas.

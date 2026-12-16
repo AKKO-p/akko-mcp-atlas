@@ -15,6 +15,10 @@ _READ_PER_KEPT = 4
 # name is another name), and deciding so reads at most 4 * NAME_CHARS + 1 characters of
 # it, whatever its length.
 NAME_CHARS = 256
+# The longest qualified name served: a path (HDFS, S3, a Kafka topic in its cluster) is
+# longer than a name, and an agent gives it back whole to read the entity (get_entity_by_name
+# takes as many).
+QUALIFIED_NAME_CHARS = 1024
 
 
 def clean_text(text: str, limit: int) -> tuple[str, bool]:
@@ -50,13 +54,13 @@ def clean_text_reporting(text: str, limit: int) -> tuple[str, bool, bool]:
     return "".join(kept), read == window and len(text) > window, read > len(kept)
 
 
-def clean_name(name: str) -> str:
-    """Return ``name`` cleaned as ``clean_text`` does, or ``""`` past ``NAME_CHARS``.
+def clean_name(name: str, limit: int = NAME_CHARS) -> str:
+    """Return ``name`` cleaned as ``clean_text`` does, or ``""`` past ``limit`` characters.
 
-    A name that keeps more than ``NAME_CHARS`` characters once cleaned is dropped whole,
-    never cut; its cost follows ``NAME_CHARS``, not its length.
+    A name that keeps more than ``limit`` characters once cleaned is dropped whole,
+    never cut; its cost follows ``limit``, not its length.
     """
-    text, cut = clean_text(name, NAME_CHARS)
+    text, cut = clean_text(name, limit)
     return "" if cut else text
 
 
