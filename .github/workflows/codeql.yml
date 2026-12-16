@@ -8,6 +8,10 @@ on:
 # Read-only by default; the analysis job adds what it needs.
 permissions:
   contents: read
+# bash -eo pipefail for every step: a failure fails the step even when its output goes through a pipe.
+defaults:
+  run:
+    shell: bash
 jobs:
   analyze:
     # Code scanning is a feature of public repositories on this plan.
