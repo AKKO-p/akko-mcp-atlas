@@ -103,6 +103,7 @@ export ATLAS_IDENTITY_MODE=impersonation
 export ATLAS_AUTH=kerberos
 export ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM
 export ATLAS_KEYTAB=/etc/security/keytabs/mcp-atlas.keytab
+export ATLAS_IMPERSONATION_CHECK_USER=mcp-atlas-check
 export ATLAS_URL=https://atlas.example.com:21443
 ```
 
@@ -120,6 +121,22 @@ agents may act for. Atlas honours `doAs` only on a request authenticated with Ke
 code reads; verify on your target cluster that a request as the server's principal with
 `doAs=<a user>` is served as that user (the audit of an entity, or Ranger's audit, names it),
 and that a `doAs` outside the rule is refused.
+
+**The server checks that `doAs` reaches Atlas before it serves.** Set
+`ATLAS_IMPERSONATION_CHECK_USER` to a user the proxy-user rule allows, other than the principal
+(an account kept for this check, with no rights in Ranger, is the safest). At start, and in
+`--check --strict`, the server asks `GET /api/atlas/admin/session` with `doAs=<that user>` and
+reads the `userName` Atlas answers:
+
+- that user: the server starts;
+- the server's own account, or any other user: it refuses to start, and says which;
+- a `403`: it refuses to start, and points at the proxy-user rule (`hosts` must hold the address
+  Atlas sees the requests come from: the node's or the egress address, not the pod's).
+
+This matters behind Knox. A Knox topology authenticates the server, then sends its own request
+to Atlas, with its own `doAs` or none: Atlas then serves every request as Knox's user or as the
+server's account, never as the caller, and Ranger grants each caller what that account may
+read. Point `ATLAS_URL` at Atlas itself in this mode, or use the `jwt` mode through Knox.
 
 The negotiation is SPNEGO, with `pyspnego` (the `kerberos` extra, in the container image). Each
 negotiation reads the keytab into a cache of its own in memory and asks the KDC for a ticket.

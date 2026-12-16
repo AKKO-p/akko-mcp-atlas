@@ -247,15 +247,41 @@ def test_the_keytab_must_be_a_readable_file(kerberos, tmp_path):
 
 def test_impersonation_needs_kerberos_and_https(kerberos):
     """doAs is honoured only for a Kerberos account, and only over https."""
-    env = {**kerberos, "ATLAS_IDENTITY_MODE": "impersonation"}
+    env = {
+        **kerberos,
+        "ATLAS_IDENTITY_MODE": "impersonation",
+        "ATLAS_IMPERSONATION_CHECK_USER": "probe",
+    }
     s = read_settings(env)
-    assert (s.identity_mode, s.auth) == ("impersonation", "kerberos")
+    assert (s.identity_mode, s.auth, s.check_user) == ("impersonation", "kerberos", "probe")
     for auth in ("basic", ""):
         with pytest.raises(ValueError, match="set ATLAS_AUTH=kerberos"):
             read_settings({**env, "ATLAS_AUTH": auth})
     with pytest.raises(ValueError, match="names the caller in each request"):
         read_settings({**env, "ATLAS_URL": "http://atlas.example:21000"})
     assert read_settings({**env, "ATLAS_URL": "http://127.0.0.1:21000"}).warnings() == []
+
+
+@pytest.mark.parametrize(
+    ("user", "says"),
+    [
+        (None, "needs ATLAS_IMPERSONATION_CHECK_USER"),
+        ("  ", "needs ATLAS_IMPERSONATION_CHECK_USER"),
+        ("bob smith", "must be a user name"),
+        ("bob&doAs=admin", "must be a user name"),
+        ("SVC", "another user than the server's principal"),
+        ("svc@OTHER.REALM", "another user than the server's principal"),
+    ],
+)
+def test_impersonation_needs_a_check_user_other_than_the_principal(kerberos, user, says):
+    """The check proves nothing with the principal's own name: Atlas serves it whether or not
+    it honours doAs."""
+    env = {**kerberos, "ATLAS_IDENTITY_MODE": "impersonation", "ATLAS_PRINCIPAL": "svc/h@R"}
+    if user is not None:
+        env["ATLAS_IMPERSONATION_CHECK_USER"] = user
+    with pytest.raises(ValueError, match=says):
+        read_settings(env)
+    assert read_settings({**kerberos, "ATLAS_IMPERSONATION_CHECK_USER": "x"}).check_user == ""
 
 
 def test_clusters_are_folded_to_lower_case():

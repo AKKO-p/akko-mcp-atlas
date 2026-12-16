@@ -269,6 +269,11 @@
             "service"
           ]
         },
+        "impersonationCheckUser": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9._@-]{1,256})?$",
+          "description": "ATLAS_IMPERSONATION_CHECK_USER: the user the impersonation check asks Atlas to serve."
+        },
         "auth": {
           "type": "string",
           "enum": [
