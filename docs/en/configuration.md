@@ -43,7 +43,7 @@ The rules of each identity mode, checked at start:
 | Mode | Takes | Refuses |
 |---|---|---|
 | `jwt` | the `ATLAS_TOKEN_EXCHANGE_*` settings below | `ATLAS_AUTH`, every account setting (`ATLAS_USER`, `ATLAS_PASSWORD*`, `ATLAS_KNOX_TOKEN*`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, `ATLAS_SPN`), and any `http` address to another host |
-| `impersonation` | `ATLAS_AUTH=kerberos`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, optionally `ATLAS_SPN` | another `ATLAS_AUTH`, a user, a password or a token, and any `http` address to another host |
+| `impersonation` | `ATLAS_AUTH=kerberos`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, `ATLAS_IMPERSONATION_CHECK_USER` (a user the proxy-user rule allows, other than the principal: the server starts only when Atlas serves `admin/session` with `doAs=<it>` as that user), optionally `ATLAS_SPN` | another `ATLAS_AUTH`, a user, a password or a token, and any `http` address to another host |
 | `service` | one account: `ATLAS_USER` and `ATLAS_PASSWORD` (or its file), `ATLAS_KNOX_TOKEN` (or its file), or `ATLAS_AUTH=kerberos` with its principal and keytab | no account, an account half given (a user without a password), a password or a Knox token over `http` to another host. Kerberos over `http` starts, with a warning |
 
 `http` to a loopback address (`localhost`, `127.0.0.0/8`, `::1`) never leaves the host and is

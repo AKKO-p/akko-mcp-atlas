@@ -29,10 +29,11 @@ from uvicorn.config import STARTUP_FAILURE
 
 from . import OTEL_DROPPED, __version__, spans
 from .app import adds_tools, build_asgi_app, run_stdio, transports_supported
+from .atlas.doas import impersonation_problem
 from .atlas.settings import AtlasSettings, read_settings
 from .audit import AUDIT_VERSION, MAX_LINE_BYTES, LoggingAudit
 from .auth import accepted_audiences, build_auth
-from .config import JWT, Config, parse_jwt_algorithms, proxy_networks
+from .config import IMPERSONATION, JWT, Config, parse_jwt_algorithms, proxy_networks
 from .execution import CallGate
 from .extensions import Extension, extension_names, load_extensions
 from .health import LoopWatch, build_health_app, ping_atlas
@@ -228,6 +229,11 @@ def check_config(
         lines.append(f"atlas readiness: {reach}")
         if reach.startswith("UNREACHABLE:"):
             problems.append(f"Atlas is not ready: {reach.split(': ', 1)[1]}")
+        elif settings.identity_mode == IMPERSONATION:
+            refused = impersonation_problem(settings)
+            lines.append(f"atlas doAs: {'NOT HONOURED' if refused else 'honoured'}")
+            if refused:
+                problems.append(refused)
     if settings is not None and settings.identity_mode != config.identity_mode:
         problems.append("ATLAS_IDENTITY_MODE is read differently by the server and the connection")
     if config.transport not in transports_supported():
@@ -284,6 +290,12 @@ def main() -> None:  # pragma: no cover - process glue, proven by running it
 
     extensions = load_extensions(config, os.environ)
     settings = read_settings(os.environ)
+    # In the impersonation mode, Atlas must serve the server's doAs as the user it names, or
+    # every caller would read Atlas as another account: the server does not start otherwise.
+    refused = impersonation_problem(settings)
+    if refused:
+        log.error("the server does not start: %s", refused)
+        sys.exit(STARTUP_FAILURE)
     audit = LoggingAudit(
         transport=config.transport,
         metrics=metrics,

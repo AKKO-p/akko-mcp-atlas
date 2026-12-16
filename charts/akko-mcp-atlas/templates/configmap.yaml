@@ -82,6 +82,9 @@ data:
   {{- end }}
   ATLAS_URL: {{ join "," $v.atlas.urls | quote }}
   ATLAS_IDENTITY_MODE: {{ $v.atlas.identityMode | quote }}
+  {{- if eq $v.atlas.identityMode "impersonation" }}
+  ATLAS_IMPERSONATION_CHECK_USER: {{ $v.atlas.impersonationCheckUser | quote }}
+  {{- end }}
   {{- if ne $auth "none" }}
   ATLAS_AUTH: {{ $auth | quote }}
   {{- end }}
