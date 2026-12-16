@@ -20,6 +20,10 @@ on:
 # Read-only by default; each job that publishes or signs adds what it needs.
 permissions:
   contents: read
+# bash -eo pipefail for every step: a failure fails the step even when its output goes through a pipe.
+defaults:
+  run:
+    shell: bash
 jobs:
   ref:
     runs-on: ubuntu-latest
