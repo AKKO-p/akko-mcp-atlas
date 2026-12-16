@@ -13,7 +13,7 @@ n'envoie que des `GET`, quels que soient les arguments.
 | `search` | `search_dsl` | une requête dans le DSL d'Atlas, par pages | `/v2/search/dsl` |
 | `entity` | `get_entity` | une entité par son GUID | `/v2/entity/guid/{guid}` |
 | `entity` | `get_entity_by_name` | une entité par son type et son nom qualifié | `/v2/entity/uniqueAttribute/type/{type}` |
-| `entity` | `describe_table` | une table par son nom Trino, avec ses colonnes | `/v2/entity/uniqueAttribute/type/{type}` |
+| `entity` | `describe_catalog_table` | une table par son nom Trino, avec ses colonnes | `/v2/entity/uniqueAttribute/type/{type}` |
 | `entity` | `get_entity_classifications` | les classifications d'une entité | `/v2/entity/guid/{guid}/classifications` |
 | `entity` | `get_entity_audit` | les derniers changements d'une entité | `/v2/entity/{guid}/audit` |
 | `lineage` | `get_lineage` | d'où viennent les données d'une entité, et où elles vont | `/v2/lineage/{guid}` |
@@ -70,7 +70,7 @@ export MCP_EXCLUDE_TOOLS=get_entity_audit
 Une question typique, « que contient la colonne `iban` de `hive.finance.payments`, et d'où
 vient-elle ? », prend trois appels :
 
-1. `describe_table` avec `hive.finance.payments` : la description, le propriétaire, les
+1. `describe_catalog_table` avec `hive.finance.payments` : la description, le propriétaire, les
    classifications et les termes de la table, et ses colonnes avec les leurs, chacune avec son
    GUID ;
 2. `get_term` avec le GUID d'un terme que porte la colonne, pour sa définition ;
@@ -156,14 +156,14 @@ La réponse contient `guid`, `type`, `name`, `qualified_name`, `status`, `descri
 
 La réponse est celle de `get_entity`.
 
-### describe_table
+### describe_catalog_table
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
 | `table` | chaîne | obligatoire | le nom Trino, `catalogue.schéma.table`, le même nom complet qu'utilise akko-mcp-trino |
 
 ```json
-{"name": "describe_table", "arguments": {"table": "hive.finance.payments"}}
+{"name": "describe_catalog_table", "arguments": {"table": "hive.finance.payments"}}
 ```
 
 Le nom est mis en minuscules, comme Trino et Hive le stockent. Le catalogue est cherché dans

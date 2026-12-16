@@ -113,7 +113,7 @@ Over HTTP, a host reaches `http://<server>:3000/mcp` and sends the user's access
 
 [akko-mcp-trino](https://github.com/AKKO-p/akko-mcp-trino) reads the data; this server reads what
 the catalogue says about it. Both take the same Trino names: give this server the mapping from
-Trino catalogs to Atlas clusters, and `describe_table` reads `hive.finance.payments` as
+Trino catalogs to Atlas clusters, and `describe_catalog_table` reads `hive.finance.payments` as
 `finance.payments@cm`, while every table entity it answers carries its `trino_names`:
 
 ```bash

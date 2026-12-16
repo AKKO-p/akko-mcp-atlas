@@ -277,7 +277,7 @@ def test_the_names_of_a_call_are_bounded_and_say_how_many_were_left():
 
 
 def test_a_call_within_its_bound_cuts_nothing():
-    call, token = bind_call("describe_table")
+    call, token = bind_call("describe_catalog_table")
     try:
         note(entities=["a.b.c"])
     finally:

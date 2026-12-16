@@ -36,8 +36,8 @@ lui-même : la porte d'entrée, les outils et leurs bornes, l'audit et le proces
 | `ATLAS_CONNECT_TIMEOUT_SECONDS` | le plus de secondes pour ouvrir une connexion vers une adresse, plus de 0 et moins qu'`ATLAS_TIMEOUT_SECONDS`, pour qu'une adresse muette laisse la place à la suivante à temps | `2` |
 | `ATLAS_MAX_CONCURRENT_REQUESTS` | requêtes vers Atlas en vol dans le processus, tous appels confondus, de 1 à 256 ; c'est aussi le nombre de threads des négociations Kerberos | `16` |
 | `ATLAS_MAX_RESPONSE_BYTES` | le plus long corps d'une réponse d'Atlas, une fois décompressé, de 1048576 à 2147483648. Lu en flux et arrêté au-delà de la borne : l'appel répond `too_large` | `16777216` |
-| `ATLAS_CLUSTERS` | objet JSON qui associe chaque catalogue Trino à son cluster Atlas, comme `{"hive": "cm", "iceberg": "cm"}`. Les catalogues sont mis en minuscules ; un catalogue nommé deux fois une fois mis en minuscules est une erreur de démarrage. Utilisé par `describe_table` et pour `trino_names` (voir [Les outils](tools.md#describe_table)) | aucun : aucun nom Trino n'est résolu |
-| `ATLAS_TABLE_TYPES` | les types d'entité d'une table, séparés par des virgules, dans l'ordre où `describe_table` les essaie | `hive_table,iceberg_table` |
+| `ATLAS_CLUSTERS` | objet JSON qui associe chaque catalogue Trino à son cluster Atlas, comme `{"hive": "cm", "iceberg": "cm"}`. Les catalogues sont mis en minuscules ; un catalogue nommé deux fois une fois mis en minuscules est une erreur de démarrage. Utilisé par `describe_catalog_table` et pour `trino_names` (voir [Les outils](tools.md#describe_catalog_table)) | aucun : aucun nom Trino n'est résolu |
+| `ATLAS_TABLE_TYPES` | les types d'entité d'une table, séparés par des virgules, dans l'ordre où `describe_catalog_table` les essaie | `hive_table,iceberg_table` |
 
 Les règles de chaque mode d'identité, vérifiées au démarrage :
 

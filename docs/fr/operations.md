@@ -125,7 +125,7 @@ l'exportateur OpenTelemetry que fixe son opérateur. Rien d'autre.
   plateforme a déjà installé un fournisseur de traceurs du SDK, le serveur l'utilise.
 
 Avec `on`, le serveur envoie un span `SERVER` par requête, nommé `{mcp.method.name} {tool}` pour
-un appel d'outil (`tools/call describe_table`), avec `mcp.method.name`, `mcp.protocol.version`,
+un appel d'outil (`tools/call describe_catalog_table`), avec `mcp.method.name`, `mcp.protocol.version`,
 `jsonrpc.request.id`, `gen_ai.operation.name` (`execute_tool`), `gen_ai.tool.name`,
 `network.transport` (`tcp`, ou `pipe` en stdio), `mcp.session.id` (le condensé que garde
 l'audit), `akko.mcp_atlas.request_id`, `akko.mcp_atlas.identity_mode`, et en cas d'échec

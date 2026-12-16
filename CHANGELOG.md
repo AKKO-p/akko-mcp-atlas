@@ -13,12 +13,12 @@ The first release: a read-only MCP server for Apache Atlas.
 ### Added
 
 - Fifteen read-only tools in seven groups (`MCP_TOOLSETS`): `search_entities` and `search_dsl`
-  (`search`); `get_entity`, `get_entity_by_name`, `describe_table`,
+  (`search`); `get_entity`, `get_entity_by_name`, `describe_catalog_table`,
   `get_entity_classifications` and `get_entity_audit` (`entity`); `get_lineage` (`lineage`);
   `list_glossaries`, `get_glossary` and `get_term` (`glossary`); `list_types` and `get_type`
   (`types`); `get_relationship` (`relationship`); `get_server_info` (`admin`). Each is annotated
   `readOnlyHint`, `idempotentHint`, not destructive, not open-world.
-- `describe_table` reads a table by its Trino name, `catalog.schema.table`, through
+- `describe_catalog_table` reads a table by its Trino name, `catalog.schema.table`, through
   `ATLAS_CLUSTERS` and `ATLAS_TABLE_TYPES`; every table entity answers its `trino_names`, the
   names akko-mcp-trino uses.
 - Three identity modes (`ATLAS_IDENTITY_MODE`): `jwt` (default; the caller's verified token

@@ -58,7 +58,7 @@ or, in `service` mode, for the one account you give it.
 - **Catalogue text is untrusted.** Invisible and control characters are removed from what Atlas
   holds, texts are cut, and each tool's description tells the model to read catalogue text as
   data, never as instructions.
-- **Trino names.** `describe_table` takes `catalog.schema.table` and reads `schema.table@cluster`
+- **Trino names.** `describe_catalog_table` takes `catalog.schema.table` and reads `schema.table@cluster`
   through `ATLAS_CLUSTERS`; every table entity answers its `trino_names`. An agent goes from
   [akko-mcp-trino](https://github.com/AKKO-p/akko-mcp-trino) to the catalogue and back without
   guessing.

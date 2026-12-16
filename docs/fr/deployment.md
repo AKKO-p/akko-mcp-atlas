@@ -113,7 +113,7 @@ En HTTP, un hôte joint `http://<serveur>:3000/mcp` et envoie le jeton d'accès 
 
 [akko-mcp-trino](https://github.com/AKKO-p/akko-mcp-trino) lit les données ; ce serveur lit ce que
 le catalogue en dit. Les deux prennent les mêmes noms Trino : donnez à ce serveur l'association
-des catalogues Trino aux clusters Atlas, et `describe_table` lit `hive.finance.payments` comme
+des catalogues Trino aux clusters Atlas, et `describe_catalog_table` lit `hive.finance.payments` comme
 `finance.payments@cm`, tandis que chaque entité de table qu'il répond porte ses `trino_names` :
 
 ```bash
