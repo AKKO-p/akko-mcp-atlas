@@ -22,6 +22,10 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` is read again when the file is rotated.
 - The type definitions and Atlas's version are kept 5 minutes for each Atlas user.
 - `Registrar.tool` takes `read_only`, `destructive` and `idempotent`, for tools that write.
+- A refused account is held: after a 401 to the server's own account (Basic or a Knox token),
+  nothing is sent with it for 60 seconds, then twice as long after each refusal up to 15 minutes,
+  or until its secret file changes, so that a wrong password cannot lock the account in the
+  directory behind Atlas. Metric `mcp_atlas_account_held`.
 
 ### Changed
 
@@ -60,6 +64,9 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - Only an Atlas error code of Atlas's own form (`ATLAS-404-00-005`) is read from an answer.
 - `/ready` counts only an answer that serves as proof that Atlas answers: a refused account no
   longer keeps it green.
+- `/ready` and `--check --strict` see a wrong password: with an account, an active Atlas is also
+  asked `admin/version`, which needs credentials where `admin/status` may answer anyone.
+  `--check` says which settings to look at.
 - The examples name the Atlas cluster `primary` (Apache Atlas's default).
 - A password or a Knox token over plain `http` through `ATLAS_PROXY` is refused, even to a
   loopback address.
