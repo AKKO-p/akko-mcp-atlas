@@ -22,6 +22,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` is read again when the file is rotated.
 - The type definitions and Atlas's version are kept 5 minutes for each Atlas user.
 - `Registrar.tool` takes `read_only`, `destructive` and `idempotent`, for tools that write.
+- The documentation advises leaving out `search_dsl` and `get_entity_audit` in the `service`
+  mode (`MCP_EXCLUDE_TOOLS`), and says why.
 
 ### Changed
 
@@ -30,6 +32,15 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - A `select` of `search_dsl` counts and pages its rows (`count`, `next_offset`); `list_glossaries`
   answers `count`.
 - `ATLAS_MAX_RESPONSE_BYTES` defaults to 4 MiB (was 16 MiB) and stops at 64 MiB.
+- `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` defaults to 4 (was 0, no limit): one agent that fans out
+  its calls no longer takes every slot of a pod.
+- A 500 with an Atlas error code (`ATLAS-500-…`) is no longer sent to another address of
+  `ATLAS_URL`: Atlas failed on the request, and another address would run it again.
+- `get_glossary` asks Atlas for one page of terms and one of categories
+  (`/v2/glossary/{guid}/terms/headers`, `.../categories/headers`), sorted by name, and reads the
+  glossary itself as an entity without its relations: a glossary of any size answers within
+  `ATLAS_MAX_RESPONSE_BYTES`. `terms_cut` and `categories_cut` are gone: Atlas does not say how
+  many are left.
 - A request to Atlas sent and not answered in time is not sent again to another address.
 - Kerberos sends its token with the first request: each request is sent once.
 - A DSL query with a `limit` or `offset` clause is refused: the page is given by the arguments.

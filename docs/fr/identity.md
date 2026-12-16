@@ -154,6 +154,23 @@ ce que tout appelant de ce serveur peut lire. Le serveur journalise un avertisse
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
 ```
 
+Dans ce mode, laissez de côté `search_dsl` et `get_entity_audit` sauf si tous les appelants en
+ont besoin :
+
+```bash
+export MCP_EXCLUDE_TOOLS=search_dsl,get_entity_audit
+```
+
+- **`search_dsl`.** Une requête DSL large peut occuper le graphe d'Atlas, et dans ce mode Atlas
+  et Ranger ne voient que le compte. Une requête coûteuse, ou une rafale de requêtes, ne peut pas
+  être rattachée à un appelant du côté d'Atlas, ni limitée là pour un seul appelant.
+- **`get_entity_audit`.** L'audit d'une entité nomme les personnes qui l'ont modifiée, et quand.
+  Dans ce mode, chaque appelant le lit pour toutes les entités que le compte peut lire, quoi que
+  Ranger accorde à l'appelant.
+
+`search_entities` répond aux mêmes besoins que `search_dsl` pour un agent : un nom, un type, une
+classification ou un terme.
+
 Un mot de passe ou un jeton Knox est refusé en `http` simple vers un autre hôte, et en `http`
 simple vers tout hôte quand `ATLAS_PROXY` le porte ; Kerberos en
 `http` démarre avec un avertissement. La vérification des jetons reste active par défaut. Pour

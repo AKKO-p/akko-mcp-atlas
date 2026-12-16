@@ -18,7 +18,7 @@ n'envoie que des `GET`, quels que soient les arguments.
 | `entity` | `get_entity_audit` | les derniers changements d'une entité | `/v2/entity/{guid}/audit` |
 | `lineage` | `get_lineage` | d'où viennent les données d'une entité, et où elles vont | `/v2/lineage/{guid}` |
 | `glossary` | `list_glossaries` | les glossaires métier, par pages | `/v2/glossary` |
-| `glossary` | `get_glossary` | un glossaire, ses termes et ses catégories | `/v2/glossary/{guid}` |
+| `glossary` | `get_glossary` | un glossaire, ses termes et ses catégories | `/v2/entity/guid/{guid}`, `/v2/glossary/{guid}/terms/headers`, `/v2/glossary/{guid}/categories/headers` |
 | `glossary` | `get_term` | un terme de glossaire | `/v2/glossary/term/{guid}` |
 | `types` | `list_types` | les définitions de types d'une catégorie | `/v2/types/typedefs/headers` |
 | `types` | `get_type` | une définition de type | `/v2/types/typedef/name/{name}` |
@@ -281,7 +281,10 @@ suivante quand il peut y en avoir d'autres.
 | `offset` | entier | `0` | le premier terme et la première catégorie à répondre |
 
 La réponse est le glossaire avec ses `terms` et ses `categories`, chacun par `guid` et `name`,
-`MCP_MAX_RELATIONS` à la fois : `next_offset` dit où commence la page suivante.
+triés par nom, `MCP_MAX_RELATIONS` à la fois : `next_offset` dit où commence la page suivante.
+Atlas les découpe : chaque page ne demande que cette page, si bien qu'un glossaire de toute
+taille répond sous `ATLAS_MAX_RESPONSE_BYTES`. Le glossaire lui-même est lu comme une entité
+sans ses relations, car la réponse de glossaire d'Atlas contient tous les termes.
 
 ### get_term
 

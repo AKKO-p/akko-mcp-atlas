@@ -70,10 +70,12 @@ should still keep a human in the loop for anything that matters.
 - **CSRF header.** Every request carries `X-XSRF-HEADER`, which Atlas's CSRF filter asks of
   clients that are not browsers, and a `User-Agent` of `akko-mcp-atlas/<version>`.
 - **Bounded answers.** A body is read as a stream and stopped past `ATLAS_MAX_RESPONSE_BYTES`
-  once decompressed (gzip and deflate only); only the body of a 200, 400, 403 or 404 is read.
+  once decompressed (gzip and deflate only); only the body of a 200, 400, 403 or 404 is read, and
+  of a 500 in JSON.
 - **No retry on an answer.** A 401 or a 403 is a refusal, at once, with no other address tried,
-  so that no loop of attempts locks an account. A 5xx or a transport error moves to the next
-  address. An address that did not answer is set aside for the next calls, and logged once, by
+  so that no loop of attempts locks an account. A 500 with an Atlas error code (`ATLAS-500-…`)
+  is Atlas failing on this request: it is not sent to another address, which would run it again
+  at the same cost. Any other 5xx, or a transport error, moves to the next address. An address that did not answer is set aside for the next calls, and logged once, by
   its position in `ATLAS_URL`.
 - **Nothing in the messages.** No error, log line or audit line holds an address, a user, the
   text of an answer or a secret.

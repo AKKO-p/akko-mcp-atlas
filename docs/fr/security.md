@@ -80,10 +80,12 @@ lit doit garder un humain dans la boucle pour tout ce qui compte.
   clients qui ne sont pas des navigateurs, et un `User-Agent` `akko-mcp-atlas/<version>`.
 - **Réponses bornées.** Un corps est lu en flux et arrêté au-delà d'`ATLAS_MAX_RESPONSE_BYTES`
   une fois décompressé (gzip et deflate seulement) ; seul le corps d'un 200, 400, 403 ou 404 est
-  lu.
+  lu, et celui d'un 500 en JSON.
 - **Aucune nouvelle tentative sur une réponse.** Un 401 ou un 403 est un refus, aussitôt, sans
-  essayer d'autre adresse, pour qu'aucune boucle de tentatives ne verrouille un compte. Un 5xx ou
-  une erreur de transport passe à l'adresse suivante. Une adresse qui n'a pas répondu est mise de
+  essayer d'autre adresse, pour qu'aucune boucle de tentatives ne verrouille un compte. Un 500
+  avec un code d'erreur d'Atlas (`ATLAS-500-…`) est un échec d'Atlas sur cette requête : il n'est
+  pas envoyé à une autre adresse, qui la referait au même coût. Tout autre 5xx, ou une erreur de
+  transport, passe à l'adresse suivante. Une adresse qui n'a pas répondu est mise de
   côté pour les appels suivants, et journalisée une fois, par sa position dans `ATLAS_URL`.
 - **Rien dans les messages.** Aucune erreur, ligne de journal ou ligne d'audit ne contient une
   adresse, un utilisateur, le texte d'une réponse ou un secret.
