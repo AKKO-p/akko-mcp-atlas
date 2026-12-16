@@ -44,7 +44,7 @@ _BASIC_SETTINGS = (
     "ATLAS_KNOX_TOKEN_FILE",
 )
 _KERBEROS_SETTINGS = ("ATLAS_PRINCIPAL", "ATLAS_KEYTAB", "ATLAS_SPN")
-# The entity types of a table, under which describe_table looks a Trino name up.
+# The entity types of a table, under which describe_catalog_table looks a Trino name up.
 DEFAULT_TABLE_TYPES = ("hive_table", "iceberg_table")
 DEFAULT_TIMEOUT_SECONDS = 10.0
 # Well under a call's budget, so that a silent address gives way to the next one in time.

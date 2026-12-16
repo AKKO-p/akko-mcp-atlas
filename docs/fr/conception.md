@@ -137,7 +137,7 @@ Apache Atlas (direct ou via Knox)
 | Groupe (`MCP_TOOLSETS`) | Outils |
 |---|---|
 | `search` | `search_entities` (recherche basique : type, texte, classification, terme, pagination), `search_dsl` (DSL borné en longueur) |
-| `entity` | `get_entity`, `get_entity_by_name`, `describe_table` (nom Trino `catalog.schema.table`), `get_entity_classifications`, `get_entity_audit` |
+| `entity` | `get_entity`, `get_entity_by_name`, `describe_catalog_table` (nom Trino `catalog.schema.table`), `get_entity_classifications`, `get_entity_audit` |
 | `lineage` | `get_lineage` (profondeur et nœuds bornés) |
 | `glossary` | `list_glossaries`, `get_glossary`, `get_term` |
 | `types` | `list_types`, `get_type` |
@@ -150,7 +150,7 @@ Règles communes :
 - Paramètres simples, sans `anyOf`.
 - Le texte venu d'Atlas (descriptions, noms) n'est pas fiable. Les caractères de contrôle, bidi et de largeur nulle sont retirés, puis le texte est coupé (`MCP_TEXT_CHARS`).
 - La réponse JSON est plafonnée (`MCP_MAX_RESULT_BYTES`). Au-delà, les listes sont coupées, et `truncated` et `truncated_reason` le disent.
-- Les noms complets sont partagés avec akko-mcp-trino. `describe_table` accepte `catalog.schema.table` et chaque table répond aussi `trino_names` (la liste de ses noms Trino) quand `ATLAS_CLUSTERS` permet la correspondance.
+- Les noms complets sont partagés avec akko-mcp-trino. `describe_catalog_table` accepte `catalog.schema.table` et chaque table répond aussi `trino_names` (la liste de ses noms Trino) quand `ATLAS_CLUSTERS` permet la correspondance.
 - Erreurs : `{"error", "kind"}`, avec les types `not_found`, `permission`, `invalid_argument`, `unavailable`, `time_budget`, `busy`, `rate_limited` et `too_large`.
 
 ### 3.3 Supervision

@@ -25,7 +25,7 @@ TOOLSETS: dict[str, tuple[str, ...]] = {
     "entity": (
         "get_entity",
         "get_entity_by_name",
-        "describe_table",
+        "describe_catalog_table",
         "get_entity_classifications",
         "get_entity_audit",
     ),

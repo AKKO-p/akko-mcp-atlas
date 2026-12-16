@@ -305,7 +305,7 @@ class AtlasTools:
         except (AtlasError, ValueError, PermissionError, OSError) as exc:
             return error_answer(exc)
 
-    async def describe_table(self, table: str) -> str:
+    async def describe_catalog_table(self, table: str) -> str:
         """Describe a table by its Trino name, catalog.schema.table, as the catalogue holds
         it: description, owner, classifications, terms, and its columns with their types,
         descriptions, classifications and terms. Use the same full names as the Trino
@@ -790,7 +790,7 @@ TITLES: dict[str, str] = {
     "search_dsl": "Run an Atlas DSL query",
     "get_entity": "Read an Atlas entity",
     "get_entity_by_name": "Read an Atlas entity by name",
-    "describe_table": "Describe a table from the catalogue",
+    "describe_catalog_table": "Describe a table from the catalogue",
     "get_entity_classifications": "Read an entity's classifications",
     "get_entity_audit": "Read an entity's change history",
     "get_lineage": "Read an entity's lineage",

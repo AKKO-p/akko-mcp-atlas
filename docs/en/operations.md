@@ -123,7 +123,7 @@ to the OpenTelemetry exporter its operator sets. Nothing else.
   platform has already installed an SDK tracer provider, the server uses it.
 
 With `on`, the server sends one `SERVER` span a request, named `{mcp.method.name} {tool}` for a
-tool call (`tools/call describe_table`), with `mcp.method.name`, `mcp.protocol.version`,
+tool call (`tools/call describe_catalog_table`), with `mcp.method.name`, `mcp.protocol.version`,
 `jsonrpc.request.id`, `gen_ai.operation.name` (`execute_tool`), `gen_ai.tool.name`,
 `network.transport` (`tcp`, or `pipe` over stdio), `mcp.session.id` (the digest the audit
 keeps), `akko.mcp_atlas.request_id`, `akko.mcp_atlas.identity_mode`, and on a failure

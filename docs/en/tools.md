@@ -13,7 +13,7 @@ Atlas client sends nothing but `GET`, whatever the arguments.
 | `search` | `search_dsl` | a query in Atlas's DSL, by pages | `/v2/search/dsl` |
 | `entity` | `get_entity` | one entity by its GUID | `/v2/entity/guid/{guid}` |
 | `entity` | `get_entity_by_name` | one entity by type and qualified name | `/v2/entity/uniqueAttribute/type/{type}` |
-| `entity` | `describe_table` | a table by its Trino name, with its columns | `/v2/entity/uniqueAttribute/type/{type}` |
+| `entity` | `describe_catalog_table` | a table by its Trino name, with its columns | `/v2/entity/uniqueAttribute/type/{type}` |
 | `entity` | `get_entity_classifications` | the classifications of one entity | `/v2/entity/guid/{guid}/classifications` |
 | `entity` | `get_entity_audit` | the latest changes of one entity | `/v2/entity/{guid}/audit` |
 | `lineage` | `get_lineage` | where an entity's data comes from and goes | `/v2/lineage/{guid}` |
@@ -67,7 +67,7 @@ export MCP_EXCLUDE_TOOLS=get_entity_audit
 A typical question, "what does the column `iban` of `hive.finance.payments` hold, and where does
 it come from?", takes three calls:
 
-1. `describe_table` with `hive.finance.payments`: the description, owner, classifications and
+1. `describe_catalog_table` with `hive.finance.payments`: the description, owner, classifications and
    terms of the table, and its columns with theirs, each with its GUID;
 2. `get_term` with the GUID of a term the column carries, for its definition;
 3. `get_lineage` with the table's GUID, direction `INPUT`, for the tables and processes upstream.
@@ -149,14 +149,14 @@ The answer holds `guid`, `type`, `name`, `qualified_name`, `status`, `descriptio
 
 The answer is that of `get_entity`.
 
-### describe_table
+### describe_catalog_table
 
 | Argument | Type | Default | Meaning |
 |---|---|---|---|
 | `table` | string | required | the Trino name, `catalog.schema.table`, the same full name akko-mcp-trino uses |
 
 ```json
-{"name": "describe_table", "arguments": {"table": "hive.finance.payments"}}
+{"name": "describe_catalog_table", "arguments": {"table": "hive.finance.payments"}}
 ```
 
 The name is folded to lower case, as Trino and Hive store it. The catalog is looked up in

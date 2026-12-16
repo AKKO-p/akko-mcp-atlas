@@ -35,7 +35,7 @@ FIFTEEN_TOOLS = {
     "search_dsl",
     "get_entity",
     "get_entity_by_name",
-    "describe_table",
+    "describe_catalog_table",
     "get_entity_classifications",
     "get_entity_audit",
     "get_lineage",
@@ -189,8 +189,8 @@ async def service_session(init, s, call) -> dict:
         "by_name": await call(
             "get_entity_by_name", type_name="hive_table", qualified_name=TABLE_QN
         ),
-        "described": await call("describe_table", table="lake.it_sales.orders"),
-        "unmapped": await call("describe_table", table="other.it_sales.orders"),
+        "described": await call("describe_catalog_table", table="lake.it_sales.orders"),
+        "unmapped": await call("describe_catalog_table", table="other.it_sales.orders"),
         "dsl": await call("search_dsl", query='hive_table where name = "orders"'),
         "empty": await call("search_entities"),
         "type": await call("get_type", name="hive_table"),
@@ -253,12 +253,12 @@ def check_service() -> None:
         got["by_name"],
     )
     check(
-        "describe_table: the Trino name resolves through ATLAS_CLUSTERS",
+        "describe_catalog_table: the Trino name resolves through ATLAS_CLUSTERS",
         "error" not in got["described"] and TABLE_TEXT in json.dumps(got["described"]),
         got["described"],
     )
     check(
-        "describe_table: a catalog mapped to no cluster is refused, naming the setting",
+        "describe_catalog_table: a catalog mapped to no cluster is refused, naming the setting",
         got["unmapped"].get("kind") == "invalid_argument"
         and "ATLAS_CLUSTERS" in got["unmapped"].get("error", ""),
         got["unmapped"],
