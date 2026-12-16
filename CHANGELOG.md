@@ -22,6 +22,9 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` is read again when the file is rotated.
 - The type definitions and Atlas's version are kept 5 minutes for each Atlas user.
 - `Registrar.tool` takes `read_only`, `destructive` and `idempotent`, for tools that write.
+- Every audit line carries `server` (`akko-mcp-atlas`), so that a store that keeps the trails of
+  several MCP servers tells them apart. The audit guide maps the fields of this server's line to
+  those of akko-mcp-trino, and says why the W3C trace is what joins them.
 
 ### Changed
 
@@ -38,6 +41,10 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - The lineage keeps the nearest entities first when it is cut.
 - `atlas unreachable` is logged at most once a minute, with the count of the failures between.
 - `AtlasClient.get` requires `credentials`.
+- `config_sha256` covers the Atlas connection too: its addresses, `ATLAS_CLUSTERS`, the SHA-256
+  of the CA bundle and its other settings, never the password, the token or the proxy's address.
+- The `instructions` sent to MCP hosts in the `service` mode no longer name the account; the log
+  and `--check` still do.
 
 ### Fixed
 
@@ -65,6 +72,11 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   loopback address.
 - A redirect whose location has its own query keeps the caller's `doAs`.
 - The labels, header classifications and lists of a type definition are bounded.
+- A redirect whose path holds a `.` or `..` segment once decoded (`%2e%2e`) is refused: behind
+  Knox it could reach a path outside the topology while seeming to stay under `ATLAS_URL`.
+- `MCP_JWT_LEEWAY_SECONDS` is bounded to 0 to 300 seconds.
+- `ATLAS_TABLE_TYPES` must name Atlas type names, 8 at most: `describe_catalog_table` asks
+  Atlas once for each.
 
 ## [0.1.0] - 2026-12-16
 

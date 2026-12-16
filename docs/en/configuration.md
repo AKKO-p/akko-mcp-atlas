@@ -77,7 +77,7 @@ before it expires, for 1024 callers at most.
 | `MCP_OIDC_ISSUER` | the issuer a token must carry (`iss`) | none (required when authentication is enabled) |
 | `MCP_OIDC_AUDIENCE` | the audience a token must carry: the one the identity provider gives tokens issued for this server (RFC 8707); never Atlas's | none (this or `MCP_RESOURCE_URL` is required when authentication is enabled) |
 | `MCP_RESOURCE_URL` | this server's canonical URL, such as `https://mcp.example.com/mcp`. It is accepted as an audience, and named in the protected resource metadata the server then publishes (RFC 9728) and in the challenge of a `401` | none |
-| `MCP_JWT_LEEWAY_SECONDS` | tolerance on `exp`, `nbf` and `iat` for clock drift between the issuer and this server | `30` |
+| `MCP_JWT_LEEWAY_SECONDS` | tolerance on `exp`, `nbf` and `iat` for clock drift between the issuer and this server, 0 to 300 | `30` |
 | `MCP_JWKS_TIMEOUT_SECONDS` | the most seconds one read of the JWKS may take in all, above 0 | `5` |
 | `MCP_JWKS_CACHE_SECONDS` | how long the keys read from the JWKS are kept, at least `MCP_JWKS_MIN_REFRESH_SECONDS` | `300` |
 | `MCP_JWKS_MIN_REFRESH_SECONDS` | the shortest interval between two reads of the JWKS, a failed read included, 1 or more | `30` |
