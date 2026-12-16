@@ -155,6 +155,11 @@ atlas:
   #                  Atlas honours for a proxy user allowed by atlas.proxyusers.
   #   service        one account for every caller (atlas.auth); Ranger cannot tell them apart.
   identityMode: jwt
+  # `impersonation` only (ATLAS_IMPERSONATION_CHECK_USER, required there): a user the proxy-user
+  # rule allows, other than the principal. Before it serves, the server asks Atlas for
+  # admin/session with doAs=<this user> and starts only when Atlas answers as that user: a
+  # Knox topology in between serves every request as another account, and nothing else says so.
+  impersonationCheckUser: ""
   # `service` only: the account's authentication (ATLAS_AUTH): `basic` (atlas.user, and the key
   # existingSecret.keys.atlasPassword), `knox` (a Knox token, key existingSecret.keys.knoxToken)
   # or `kerberos` (atlas.kerberos). `impersonation` always uses kerberos; `jwt` uses none.

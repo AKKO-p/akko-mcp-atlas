@@ -297,7 +297,9 @@ def test_impersonation_sends_doas_with_the_challenge_and_its_answer(monkeypatch)
     """The caller's doAs goes with the request that carries the server's token."""
     install(monkeypatch)
     handler = negotiating(FakeAtlas())
-    client = build(handler, ATLAS_IDENTITY_MODE="impersonation")
+    client = build(
+        handler, ATLAS_IDENTITY_MODE="impersonation", ATLAS_IMPERSONATION_CHECK_USER="probe"
+    )
     (found,) = calls(client, credentials=Credentials(user="bob", do_as="bob"))
     assert isinstance(found, list)
     assert [r.url.params.get_list("doAs") for r in handler.seen] == [["bob"]]
