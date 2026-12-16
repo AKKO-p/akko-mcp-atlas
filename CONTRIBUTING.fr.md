@@ -85,6 +85,15 @@ fixent leurs images de base par condensé et leurs paquets système par version.
 publication, dans [`.github/workflows/`](.github/workflows/), construit les images et le chart
 Helm ([`charts/akko-mcp-atlas`](charts/akko-mcp-atlas/)) et les signe.
 
+Chaque nuit, [`watch.yml`](.github/workflows/watch.yml) lance l'intégration réelle, audite les
+verrous de `main` ([`scripts/audit.sh`](scripts/audit.sh), pip-audit) et analyse les deux images
+de la dernière version publiée avec Grype (hautes et critiques, avec correctif). Un échec est
+écrit dans un seul ticket ouvert, étiqueté `watch` ; fermez-le une fois le correctif fusionné ou
+publié. Pour ignorer une alerte, ajoutez-la à `scripts/audit.sh` avec la raison pour laquelle le
+serveur n'est pas exposé et une date de revue. Pour changer de version de Grype, modifiez
+ensemble `GRYPE_VERSION` et `GRYPE_SHA256`, d'après la ligne de
+`grype_<version>_linux_amd64.tar.gz` dans le `checksums.txt` de cette version.
+
 ## Pull requests
 
 1. Forkez, créez une branche depuis `main` (`git checkout -b feat/mon-changement`).
