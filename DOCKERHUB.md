@@ -80,7 +80,7 @@ docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
   -e ATLAS_TOKEN_EXCHANGE_CLIENT_ID=akko-mcp-atlas \
   -e ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE=/run/secrets/client-secret \
   -e ATLAS_TOKEN_EXCHANGE_AUDIENCE=atlas \
-  -e 'ATLAS_CLUSTERS={"lakehouse": "cm"}' \
+  -e 'ATLAS_CLUSTERS={"lakehouse": "primary"}' \
   akkoai/akko-mcp-atlas:0.1
 ```
 

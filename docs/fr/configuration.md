@@ -36,7 +36,7 @@ lui-même : la porte d'entrée, les outils et leurs bornes, l'audit et le proces
 | `ATLAS_CONNECT_TIMEOUT_SECONDS` | le plus de secondes pour ouvrir une connexion vers une adresse, plus de 0 et moins qu'`ATLAS_TIMEOUT_SECONDS`, pour qu'une adresse muette laisse la place à la suivante à temps | `2` |
 | `ATLAS_MAX_CONCURRENT_REQUESTS` | requêtes vers Atlas en vol dans le processus, tous appels confondus, de 1 à 256 ; c'est aussi le nombre de threads des négociations Kerberos | `16` |
 | `ATLAS_MAX_RESPONSE_BYTES` | le plus long corps d'une réponse d'Atlas, une fois décompressé, de 1048576 à 2147483648. Lu en flux et arrêté au-delà de la borne : l'appel répond `too_large` | `16777216` |
-| `ATLAS_CLUSTERS` | objet JSON qui associe chaque catalogue Trino à son cluster Atlas, comme `{"hive": "cm", "iceberg": "cm"}`. Les catalogues sont mis en minuscules ; un catalogue nommé deux fois une fois mis en minuscules est une erreur de démarrage. Utilisé par `describe_catalog_table` et pour `trino_names` (voir [Les outils](tools.md#describe_catalog_table)) | aucun : aucun nom Trino n'est résolu |
+| `ATLAS_CLUSTERS` | objet JSON qui associe chaque catalogue Trino à son cluster Atlas, comme `{"hive": "primary", "iceberg": "primary"}`. Les catalogues sont mis en minuscules ; un catalogue nommé deux fois une fois mis en minuscules est une erreur de démarrage. Utilisé par `describe_catalog_table` et pour `trino_names` (voir [Les outils](tools.md#describe_catalog_table)) | aucun : aucun nom Trino n'est résolu |
 | `ATLAS_TABLE_TYPES` | les types d'entité d'une table, séparés par des virgules, dans l'ordre où `describe_catalog_table` les essaie | `hive_table,iceberg_table` |
 
 Les règles de chaque mode d'identité, vérifiées au démarrage :
@@ -121,7 +121,7 @@ sont exposés, les instructions envoyées aux hôtes MCP les listent.
 | `MCP_AUDIT_EVENTS` | les événements de `get_entity_audit` quand l'agent donne `count` 0, de 1 à `MCP_AUDIT_EVENTS_MAX` | `25` |
 | `MCP_AUDIT_EVENTS_MAX` | le plus grand `count` qu'un agent peut demander, de 1 à 1000 | `100` |
 | `MCP_TEXT_CHARS` | les caractères qu'un texte du catalogue garde (une description, une définition), de 1 à 1000000, une fois nettoyé ; un champ coupé est nommé dans `cut` | `2000` |
-| `MCP_MAX_RESULT_BYTES` | le plus d'octets JSON d'une réponse, de 4096 à 67108864. Au-delà, les listes perdent des éléments par la fin, chacune comptée dans `<liste>_cut`, et `truncated` avec `truncated_reason` `bytes` le disent | `262144` |
+| `MCP_MAX_RESULT_BYTES` | le plus d'octets JSON d'une réponse, de 4096 à 67108864. Au-delà, les listes perdent des éléments par la fin, chacune comptée dans `<liste>_cut`, puis les longs textes sont coupés et les plus gros champs écartés, et `truncated` avec `truncated_reason` `bytes` le disent ; une réponse qui ne peut pas tenir est une erreur `too_large` | `262144` |
 
 ## Appels simultanés, limites de débit et temps
 

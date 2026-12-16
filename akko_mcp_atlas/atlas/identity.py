@@ -21,11 +21,14 @@ import asyncio
 import re
 from typing import Optional
 
+import httpx
+
 from ..audit import note
 from ..config import IMPERSONATION, JWT
 from ..identity import current_bearer, current_subject
 from ..token_exchange import TokenExchange
 from .client import Credentials
+from .errors import AtlasUnavailable
 from .settings import AtlasSettings
 
 # A user name Atlas, Ranger and Hadoop's proxy-user rules take: letters, digits, and
@@ -55,7 +58,8 @@ class CallIdentity:
     async def credentials(self) -> Credentials:
         """The credentials of the current call, noted in its audit record (``atlas_user``);
         raises ``PermissionError`` when the mode needs a verified caller and there is none, or
-        when the identity provider refuses the exchange."""
+        when the identity provider refuses the exchange, and ``AtlasUnavailable`` when it
+        cannot be reached or does not answer in time."""
         mode = self._settings.identity_mode
         if mode == JWT:
             bearer, subject = current_bearer(), current_subject()
@@ -65,7 +69,16 @@ class CallIdentity:
                     "verified token"
                 )
             assert self._exchange is not None
-            token = await asyncio.to_thread(self._exchange.token_for, bearer)
+            try:
+                token = await asyncio.to_thread(self._exchange.token_for, bearer)
+            except httpx.TimeoutException:
+                raise AtlasUnavailable(
+                    "the identity provider did not answer the token exchange in time"
+                ) from None
+            except httpx.HTTPError:
+                raise AtlasUnavailable(
+                    "the identity provider could not be reached for the token exchange"
+                ) from None
             credentials = Credentials(user=subject, bearer=token)
         elif mode == IMPERSONATION:
             subject = current_subject()

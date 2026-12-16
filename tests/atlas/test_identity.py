@@ -4,9 +4,11 @@ configured account; never the server's account by default for an unverified call
 import asyncio
 import threading
 
+import httpx
 import pytest
 
 from akko_mcp_atlas.atlas.client import Credentials
+from akko_mcp_atlas.atlas.errors import AtlasUnavailable
 from akko_mcp_atlas.atlas.identity import USER_NAME, CallIdentity
 from akko_mcp_atlas.atlas.settings import read_settings
 from akko_mcp_atlas.audit import bind_call, reset_call
@@ -154,3 +156,29 @@ def test_service_reads_as_the_configured_account_whoever_calls():
 def test_outside_a_call_nothing_is_audited():
     """Credentials outside a tool call are still given; ``note`` does nothing."""
     assert asyncio.run(CallIdentity(settings()).credentials()) == Credentials(user="svc")
+
+
+class _Unreachable:
+    """A token exchange whose identity provider fails with ``exc``."""
+
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    def token_for(self, subject_token: str) -> str:
+        raise self.exc
+
+
+@pytest.mark.parametrize(
+    "exc, words",
+    [
+        (httpx.ConnectError("https://idp.internal refused"), "could not be reached"),
+        (httpx.ReadTimeout("no answer"), "did not answer"),
+    ],
+)
+def test_an_identity_provider_out_of_reach_is_unavailable(exc, words):
+    """A transport failure of the exchange is AtlasUnavailable, without the provider's
+    address: the agent may try again later, as for any outage."""
+    identity = CallIdentity(read_settings({"ATLAS_URL": HTTPS}), _Unreachable(exc))  # type: ignore[arg-type]
+    out, _ = run_as(identity, subject="alice", bearer="caller-jwt")
+    assert isinstance(out, AtlasUnavailable) and words in str(out)
+    assert "idp.internal" not in str(out)

@@ -71,7 +71,7 @@ Ask *"Which Hive tables do we have, and what is in the first one?"* The model ca
 server answers compact JSON:
 
 ```text
-{"entities":[{"guid":"3f6c...","type":"hive_table","name":"payments","qualified_name":"finance.payments@cm","status":"ACTIVE","owner":"finance-data"}],"count":1}
+{"entities":[{"guid":"3f6c...","type":"hive_table","name":"payments","qualified_name":"finance.payments@primary","status":"ACTIVE","owner":"finance-data"}],"count":1}
 ```
 
 Then ask *"Where does the data of that table come from?"*: `get_lineage` answers the tables and

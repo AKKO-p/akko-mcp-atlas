@@ -16,14 +16,16 @@ holds, an address or a stack trace. The kind is what an agent can act on:
   rate allows (``retry_after_seconds`` says when one more passes): try again later;
 * ``audit_unavailable`` when ``MCP_AUDIT_REQUIRED=true`` and the audit cannot be written;
 * ``unavailable``: Atlas could not answer (no address answered, a 5xx, a page that is no
-  JSON), which says nothing of what was asked.
+  JSON), which says nothing of what was asked;
+* ``other``: the server failed in a way it did not foresee; its message names only the
+  type of the failure, never its text (which may hold an address).
 
 The audit is not affected: it keeps ``akko_mcp_atlas.audit.error_code``.
 """
 
 from typing import Any
 
-from .atlas.errors import AtlasAnswerTooLarge, AtlasNotFound, AtlasUnavailable
+from .atlas.errors import AtlasAnswerTooLarge, AtlasError, AtlasNotFound, AtlasUnavailable
 
 INVALID_ARGUMENT = "invalid_argument"
 NOT_FOUND = "not_found"
@@ -42,6 +44,8 @@ MAX_ERROR_CHARS = 2000
 def explain_error(exc: BaseException) -> dict:
     """``{"error", "kind"}`` for ``exc``; ``error`` is the exception's message, cut past
     `MAX_ERROR_CHARS` characters, and then says so."""
+    if not isinstance(exc, (TimeoutError, PermissionError, AtlasError, OSError, ValueError)):
+        return {"error": f"the call failed ({type(exc).__name__})", "kind": OTHER}
     message = str(exc) or type(exc).__name__
     if len(message) > MAX_ERROR_CHARS:
         message = message[:MAX_ERROR_CHARS] + "... (message cut)"
@@ -59,5 +63,5 @@ def explain_error(exc: BaseException) -> dict:
     elif isinstance(exc, ValueError):
         out["kind"] = INVALID_ARGUMENT
     else:
-        out["kind"] = OTHER
+        out["kind"] = OTHER  # an AtlasError of no other kind
     return out

@@ -151,7 +151,7 @@ def test_scalars_keep_the_values_by_cleaned_name():
         "a": "xy",
         "n": 0,
     }
-    assert cut == ["p.a​"]
+    assert cut == ["p.a"]  # by its cleaned name: no hidden character reaches cut
     assert s.scalars(["x"], "", cut) == {}
 
 

@@ -35,7 +35,7 @@ tools and their bounds, the audit and the process.
 | `ATLAS_CONNECT_TIMEOUT_SECONDS` | the most seconds a connection to one address may take to open, above 0 and below `ATLAS_TIMEOUT_SECONDS`, so that a silent address gives way to the next one in time | `2` |
 | `ATLAS_MAX_CONCURRENT_REQUESTS` | requests to Atlas in flight in the process, all calls together, from 1 to 256; also the threads of the Kerberos negotiations | `16` |
 | `ATLAS_MAX_RESPONSE_BYTES` | the longest body of one answer of Atlas, once decompressed, from 1048576 to 2147483648. Read as a stream and stopped past the bound: the call answers `too_large` | `16777216` |
-| `ATLAS_CLUSTERS` | JSON object mapping each Trino catalog to its Atlas cluster, such as `{"hive": "cm", "iceberg": "cm"}`. Catalogs are folded to lower case; a catalog named twice once folded is a startup error. Used by `describe_catalog_table` and for `trino_names` (see [The tools](tools.md#describe_catalog_table)) | none: no Trino name is resolved |
+| `ATLAS_CLUSTERS` | JSON object mapping each Trino catalog to its Atlas cluster, such as `{"hive": "primary", "iceberg": "primary"}`. Catalogs are folded to lower case; a catalog named twice once folded is a startup error. Used by `describe_catalog_table` and for `trino_names` (see [The tools](tools.md#describe_catalog_table)) | none: no Trino name is resolved |
 | `ATLAS_TABLE_TYPES` | the entity types of a table, comma-separated, in the order `describe_catalog_table` tries them | `hive_table,iceberg_table` |
 
 The rules of each identity mode, checked at start:
@@ -119,7 +119,7 @@ MCP hosts list them.
 | `MCP_AUDIT_EVENTS` | the events of `get_entity_audit` when the agent gives `count` 0, from 1 to `MCP_AUDIT_EVENTS_MAX` | `25` |
 | `MCP_AUDIT_EVENTS_MAX` | the largest `count` an agent may ask for, from 1 to 1000 | `100` |
 | `MCP_TEXT_CHARS` | the characters one text of the catalogue keeps (a description, a definition), from 1 to 1000000, once cleaned; a field cut is named in `cut` | `2000` |
-| `MCP_MAX_RESULT_BYTES` | the most JSON bytes of one answer, from 4096 to 67108864. Past it, lists lose items from their end, each counted in `<list>_cut`, and `truncated` with `truncated_reason` `bytes` say so | `262144` |
+| `MCP_MAX_RESULT_BYTES` | the most JSON bytes of one answer, from 4096 to 67108864. Past it, lists lose items from their end, each counted in `<list>_cut`, then long texts are cut and the largest fields dropped, and `truncated` with `truncated_reason` `bytes` say so; an answer that cannot fit is a `too_large` error | `262144` |
 
 ## Calls at once, rate limits and time
 

@@ -71,7 +71,7 @@ Demandez *« Quelles tables Hive avons-nous, et que contient la première ? »* 
 serveur répond du JSON compact :
 
 ```text
-{"entities":[{"guid":"3f6c...","type":"hive_table","name":"payments","qualified_name":"finance.payments@cm","status":"ACTIVE","owner":"finance-data"}],"count":1}
+{"entities":[{"guid":"3f6c...","type":"hive_table","name":"payments","qualified_name":"finance.payments@primary","status":"ACTIVE","owner":"finance-data"}],"count":1}
 ```
 
 Demandez ensuite *« D'où viennent les données de cette table ? »* : `get_lineage` répond les

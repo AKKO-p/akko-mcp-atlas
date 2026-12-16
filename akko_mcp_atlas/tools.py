@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from typing import Any, Callable, Literal, Optional
 
 from .atlas.client import AtlasClient, Credentials, segment
-from .atlas.errors import AtlasBadRequest, AtlasError, AtlasNotFound
+from .atlas.errors import AtlasBadRequest, AtlasNotFound
 from .atlas.identity import CallIdentity
 from .audit import note
 from .config import Config
@@ -145,13 +145,28 @@ class AtlasTools:
     def _offset(self, offset: int) -> int:
         return check_range(offset, "offset", 0, self.config.search_max_offset)
 
-    def _served(self, items: list[dict[str, Any]], truncated: bool = False) -> None:
+    def _page(
+        self, answer: dict[str, Any], lists: tuple[str, ...], key: str, offset: Optional[int]
+    ) -> dict[str, Any]:
+        """``answer`` bounded, and what it serves noted: the items of ``answer[key]`` it
+        keeps. With an ``offset`` (a page of a listing), ``count`` and ``next_offset`` follow
+        the items kept, so that a page cut to fit is continued where it was cut; the listing
+        may hold more when Atlas filled the page (``next_offset`` set before) or when the cut
+        dropped items."""
+        listed = len(answer.get(key) or [])
+        if answer.get("truncated") or "next_offset" in answer:
+            note(truncated=True, truncated_reason="limit")
+        out = bounded(answer, self.config.max_result_bytes, lists)
+        items = _list(out.get(key))
         note(
-            entities=[item["guid"] for item in items if item.get("guid")],
+            entities=[i["guid"] for i in items if isinstance(i, dict) and i.get("guid")],
             rows=len(items),
-            truncated=truncated,
-            truncated_reason="limit" if truncated else None,
         )
+        if offset is not None and "error" not in out:
+            out["count"] = len(items)
+            if "next_offset" in out or len(items) < listed:
+                out["next_offset"] = offset + len(items)
+        return out
 
     # search
 
@@ -193,7 +208,7 @@ class AtlasTools:
             note(query="\n".join(f"{k}={v}" for k, v in params.items()))
             doc = await self._get("/v2/search/basic", params)
             return self._search_answer(doc, params["limit"], params["offset"])
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     def _search_answer(self, doc: Any, limit: int, offset: int) -> str:
@@ -204,17 +219,17 @@ class AtlasTools:
             if isinstance(headers, list)
             else []
         )
-        answer: dict[str, Any] = {"entities": items[:limit], "count": min(len(items), limit)}
-        more = len(items) >= limit
-        if more:
+        answer: dict[str, Any] = {"entities": items[:limit]}
+        rows = self._select_rows(doc.get("attributes"), limit)
+        if rows is not None:
+            answer.update(rows)
+        # A select pages its rows, any other query its entities.
+        key = "rows" if rows is not None else "entities"
+        if len(answer[key]) >= limit:
             answer["next_offset"] = offset + limit
         if isinstance(doc.get("approximateCount"), int) and doc["approximateCount"] >= 0:
             answer["approximate_count"] = doc["approximateCount"]
-        rows = _select_rows(doc.get("attributes"), limit)
-        if rows is not None:
-            answer.update(rows)
-        self._served(answer["entities"], more)
-        return self._answer(answer, ("entities", "rows"))
+        return dumps(self._page(answer, ("entities", "rows"), key, offset))
 
     async def search_dsl(self, query: str, limit: int = 0, offset: int = 0) -> str:
         """Run an Atlas DSL query, the catalogue's own query language: read only.
@@ -239,7 +254,7 @@ class AtlasTools:
                     "kind": "invalid_argument",
                 }
             )
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     # entity
@@ -255,7 +270,7 @@ class AtlasTools:
                 {"minExtInfo": True, "ignoreRelationships": not include_relations},
             )
             return self._entity_answer(doc)
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     def _entity_answer(self, doc: Any, columns: bool = False) -> str:
@@ -293,7 +308,7 @@ class AtlasTools:
 
     async def get_entity_by_name(self, type_name: str, qualified_name: str) -> str:
         """Read one entity by its type and qualified name, such as hive_table and
-        sales.orders@cm; as get_entity."""
+        sales.orders@primary; as get_entity."""
         try:
             check_type_name(type_name)
             check_text(qualified_name, "qualified_name", MAX_NAME_CHARS)
@@ -302,7 +317,7 @@ class AtlasTools:
                 {"attr:qualifiedName": qualified_name, "minExtInfo": True},
             )
             return self._entity_answer(doc)
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     async def describe_catalog_table(self, table: str) -> str:
@@ -332,7 +347,7 @@ class AtlasTools:
                 f"atlas holds no table {qualified!r} of the types "
                 f"{', '.join(self.settings.table_types)}, or the caller may not see it"
             )
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     async def get_entity_classifications(self, guid: str) -> str:
@@ -352,7 +367,7 @@ class AtlasTools:
             answer.setdefault("classifications", [])
             note(entities=[guid], rows=len(answer["classifications"]))
             return self._answer(answer, ("classifications",))
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     async def get_entity_audit(self, guid: str, count: int = 0) -> str:
@@ -385,7 +400,7 @@ class AtlasTools:
                 )
             note(entities=[guid], rows=len(events))
             return self._answer({"guid": guid, "events": events}, ("events",))
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     # lineage
@@ -413,7 +428,7 @@ class AtlasTools:
                 f"/v2/lineage/{segment(guid)}", {"direction": direction, "depth": hops}
             )
             return self._lineage_answer(guid, direction, hops, doc)
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     def _lineage_answer(self, guid: str, direction: str, depth: int, doc: Any) -> str:
@@ -431,8 +446,9 @@ class AtlasTools:
             if not isinstance(relation, Mapping):
                 continue
             source, target = relation.get("fromEntityId"), relation.get("toEntityId")
-            if source in keep and target in keep:
-                edges.append({"from": source, "to": target})
+            if isinstance(source, str) and isinstance(target, str):
+                if source in keep and target in keep:
+                    edges.append({"from": self.shaper.name(source), "to": self.shaper.name(target)})
         answer: dict[str, Any] = {
             "guid": guid,
             "direction": direction,
@@ -443,8 +459,7 @@ class AtlasTools:
         if len(order) > cap:
             answer["entities_cut"] = len(order) - cap
             answer["truncated"], answer["truncated_reason"] = True, "limit"
-        self._served(entities, len(order) > cap)
-        return self._answer(answer, ("edges", "entities"))
+        return dumps(self._page(answer, ("edges", "entities"), "entities", None))
 
     # glossary
 
@@ -454,7 +469,7 @@ class AtlasTools:
             {
                 "guid": self.shaper.name(glossary.get("guid")),
                 "name": self.shaper.name(glossary.get("name")),
-                "qualified_name": self.shaper.name(glossary.get("qualifiedName")),
+                "qualified_name": self.shaper.qualified(glossary.get("qualifiedName")),
                 "description": self.shaper.text(
                     glossary.get("shortDescription") or glossary.get("longDescription"),
                     "description",
@@ -508,9 +523,8 @@ class AtlasTools:
             answer: dict[str, Any] = {"glossaries": items}
             if len(items) >= wanted:
                 answer["next_offset"] = offset + wanted
-            self._served(items, len(items) >= wanted)
-            return self._answer(answer, ("glossaries",))
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+            return dumps(self._page(answer, ("glossaries",), "glossaries", offset))
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     async def get_glossary(self, guid: str) -> str:
@@ -523,7 +537,7 @@ class AtlasTools:
             answer = self._glossary(doc, True)
             note(entities=[guid], rows=len(answer.get("terms", [])))
             return self._answer(answer, ("terms", "categories"))
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     async def get_term(self, guid: str) -> str:
@@ -541,7 +555,7 @@ class AtlasTools:
                 {
                     "guid": shaper.name(doc.get("guid")),
                     "name": shaper.name(doc.get("name")),
-                    "qualified_name": shaper.name(doc.get("qualifiedName")),
+                    "qualified_name": shaper.qualified(doc.get("qualifiedName")),
                     "glossary": shaper.name(anchor.get("displayText")),
                     "glossary_guid": shaper.name(anchor.get("glossaryGuid")),
                     "short_description": shaper.text(
@@ -586,7 +600,7 @@ class AtlasTools:
                             "name": shaper.name(t.get("displayText")),
                         }
                     )
-                    for t in doc.get(key) or []
+                    for t in _list(doc.get(key))
                     if isinstance(t, Mapping)
                 ]
                 shaper.bounded_list(related, key, terms)
@@ -619,7 +633,7 @@ class AtlasTools:
                 answer["cut"] = sorted(set(cut))
             note(entities=[guid], rows=1)
             return self._answer(answer, ("assigned_entities",))
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     # types
@@ -660,7 +674,7 @@ class AtlasTools:
                 answer["truncated"], answer["truncated_reason"] = True, "limit"
             note(rows=len(answer["types"]), truncated="types_cut" in answer)
             return self._answer(answer, ("types",))
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     async def get_type(self, name: str) -> str:
@@ -698,8 +712,8 @@ class AtlasTools:
                     answer,
                     key,
                     (
-                        compact({f: a.get(f) for f in _ATTRIBUTE_FIELDS if f in a})
-                        for a in doc.get(source) or []
+                        self._attribute_def(a)
+                        for a in _list(doc.get(source))
                         if isinstance(a, Mapping)
                     ),
                 )
@@ -716,8 +730,46 @@ class AtlasTools:
                 answer["cut"] = cut
             note(rows=1)
             return self._answer(answer, ("attributes", "relationship_attributes"))
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
+
+    def _attribute_def(self, attribute: Mapping[str, Any]) -> dict[str, Any]:
+        """An attribute of a type definition: its names cleaned, its flags as booleans."""
+        return compact(
+            {
+                f: (
+                    attribute[f]
+                    if isinstance(attribute[f], bool)
+                    else self.shaper.name(attribute[f])
+                )
+                for f in _ATTRIBUTE_FIELDS
+                if f in attribute
+            }
+        )
+
+    def _select_rows(self, attributes: Any, limit: int) -> Optional[dict[str, Any]]:
+        """The ``columns`` and ``rows`` of a DSL ``select``, cut to ``limit`` rows; None when
+        the answer has none. Every column name is cleaned as a name, every cell as an
+        attribute's value (`Shaper.scalar`: a text cleaned and cut, named in ``cut`` by its
+        column; a mapping left out as null): what a query selects is catalogue text."""
+        if not isinstance(attributes, Mapping):
+            return None
+        names, values = attributes.get("name"), attributes.get("values")
+        if not isinstance(names, list) or not isinstance(values, list):
+            return None
+        columns = [self.shaper.name(n) if isinstance(n, str) else str(n) for n in names]
+        cut: list[str] = []
+        rows = [
+            [
+                self.shaper.scalar(cell, f"rows.{columns[i] if i < len(columns) else i}", cut)
+                for i, cell in enumerate(row)
+            ]
+            for row in [row for row in values if isinstance(row, list)][:limit]
+        ]
+        out: dict[str, Any] = {"columns": columns, "rows": rows}
+        if cut:
+            out["cut"] = sorted(set(cut))
+        return out
 
     # relationship
 
@@ -746,7 +798,7 @@ class AtlasTools:
             )
             note(entities=[guid], rows=1)
             return self._answer(answer)
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
 
     # admin
@@ -768,20 +820,8 @@ class AtlasTools:
             )
             note(rows=1)
             return self._answer(answer)
-        except (AtlasError, ValueError, PermissionError, OSError) as exc:
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
-
-
-def _select_rows(attributes: Any, limit: int) -> Optional[dict[str, Any]]:
-    """The ``columns`` and ``rows`` of a DSL ``select``, cut to ``limit`` rows; None when the
-    answer has none."""
-    if not isinstance(attributes, Mapping):
-        return None
-    names, values = attributes.get("name"), attributes.get("values")
-    if not isinstance(names, list) or not isinstance(values, list):
-        return None
-    rows = [row for row in values if isinstance(row, list)][:limit]
-    return {"columns": [str(n) for n in names], "rows": rows}
 
 
 # The tools in the order the server registers them, with their titles.

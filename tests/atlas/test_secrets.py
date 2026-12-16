@@ -70,9 +70,26 @@ def test_an_undecodable_first_read_raises_without_the_text(tmp_path):
 
 
 def test_a_missing_file_raises_oserror(tmp_path):
-    """A secret that cannot be read is not taken as empty."""
-    with pytest.raises(OSError):
-        FileSecret(str(tmp_path / "gone")).value()
+    """A secret that cannot be read is not taken as empty; the error names the setting,
+    never the path (it may reach an agent)."""
+    with pytest.raises(OSError) as raised:
+        FileSecret(str(tmp_path / "gone"), "ATLAS_PASSWORD_FILE").value()
+    assert "ATLAS_PASSWORD_FILE" in str(raised.value) and "gone" not in str(raised.value)
+
+
+def test_a_file_gone_for_a_while_keeps_the_last_value(tmp_path, caplog):
+    """A mounted secret between two versions: the last good value is served, one warning
+    is logged, and the new value is read when the file is back."""
+    path = tmp_path / "pw"
+    path.write_text("one", encoding="utf-8")
+    secret = FileSecret(str(path), "ATLAS_PASSWORD_FILE")
+    assert secret.value() == "one"
+    path.unlink()
+    with caplog.at_level(logging.WARNING):
+        assert secret.value() == "one" and secret.value() == "one"
+    assert len([r for r in caplog.records if "cannot be read" in r.getMessage()]) == 1
+    path.write_text("two", encoding="utf-8")
+    assert secret.value() == "two"
 
 
 def test_the_stamp_changes_with_the_file_and_never_holds_the_secret(tmp_path):

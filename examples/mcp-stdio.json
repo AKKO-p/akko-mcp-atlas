@@ -16,7 +16,7 @@
         "ATLAS_TOKEN_EXCHANGE_CLIENT_ID": "akko-mcp-atlas",
         "ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE": "<the path of a file holding this server's client secret>",
         "ATLAS_TOKEN_EXCHANGE_AUDIENCE": "atlas",
-        "ATLAS_CLUSTERS": "{\"lakehouse\": \"cm\"}",
+        "ATLAS_CLUSTERS": "{\"lakehouse\": \"primary\"}",
         "MCP_USER_TOKEN": "<the user's access token, issued for the MCP server>"
       }
     }
