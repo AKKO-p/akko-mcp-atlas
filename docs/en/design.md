@@ -192,7 +192,11 @@ Common rules:
 - **`/ready`.** Asks `admin/status` of each address: `ACTIVE` is ready, `PASSIVE` (the standby of
   an HA pair) moves on to the next address. The server's account is sent only when it is Basic or
   a Knox token, never with Kerberos nor in `jwt` mode, where a 401 or 403 proves Atlas answers.
-  With a cache.
+  With an account, an active address is asked `admin/version` too, which needs credentials where
+  the status may not: a wrong password is seen. With a cache.
+- **A refused account is held.** After a 401 to the server's account, nothing is sent with it
+  for 60 s, then twice as long after each refusal up to 15 min, or until its secret file changes:
+  no wrong password locks the account in the directory behind Atlas.
 
 ### 3.4 Quality (aligned with akko-mcp-trino)
 
