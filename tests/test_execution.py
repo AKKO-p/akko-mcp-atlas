@@ -200,10 +200,11 @@ def test_the_probe_bounds_every_request_to_atlas_by_its_time():
 
     def answer(request):
         seen.append(request.extensions["timeout"])
-        return httpx.Response(200, json={"Status": "ACTIVE"})
+        return httpx.Response(200, json={"Status": "ACTIVE", "Version": "2.1.0"})
 
     ping_atlas(settings(), 0.7, transport=httpx.MockTransport(answer))
-    assert seen == [{"connect": 0.7, "read": 0.7, "write": 0.7, "pool": 0.7}]
+    # The status, then the version with the account: each bounded alike.
+    assert seen == [{"connect": 0.7, "read": 0.7, "write": 0.7, "pool": 0.7}] * 2
 
 
 # ---- a bounded number of calls at once: busy past it, never a queue
