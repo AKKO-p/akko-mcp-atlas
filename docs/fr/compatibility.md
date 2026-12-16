@@ -7,7 +7,8 @@
 | | Pris en charge |
 |---|---|
 | Python | 3.12, 3.13 (testé sur les deux) |
-| Cloudera CDP | 7.1.9 SP1 CHF13 (Atlas 2.1.0, Knox 1.3.0) et 7.3.2 (Atlas 2.4.0, Knox 2.1.0) |
+| Apache Atlas | 2.1 à 2.4 |
+| Apache Knox | facultatif ; pour le mode `jwt`, une topologie qui accepte un JWT porteur |
 | API d'Apache Atlas | REST v2 (`/api/atlas/v2/...`) et `admin/version`, `admin/status` ; `GET` seulement |
 | Fournisseurs d'identité | tout fournisseur OIDC qui publie un JWKS ; l'échange de jetons OAuth 2.0 (RFC 8693) pour le mode `jwt` par défaut, comme l'échange de jetons standard de Keycloak |
 | Kerberos | MIT Kerberos, par `pyspnego` (l'extra `kerberos`), pour `impersonation` et un compte de service Kerberos |
@@ -23,8 +24,8 @@ Pendant le développement, le serveur a tourné contre des conteneurs d'Apache A
 
 | Chemin vers Atlas | `ATLAS_URL` | Notes |
 |---|---|---|
-| via Knox (CDP) | `https://<knox>:8443/gateway/cdp-proxy-api/atlas` | la topologie `cdp-proxy-api` ; le mode `jwt` demande qu'elle accepte un JWT porteur de votre fournisseur d'identité |
-| direct, TLS | `https://<hôte>:31443` | le port TLS d'Atlas dans CDP |
+| via Knox | `https://<knox>:8443/gateway/<topologie>/atlas` | la topologie Knox qui expose Atlas ; le mode `jwt` demande qu'elle accepte un JWT porteur de votre fournisseur d'identité |
+| direct, TLS | `https://<hôte>:21443` | le port TLS par défaut d'Atlas ; prenez celui où écoute votre Atlas |
 | direct, simple | `http://<hôte>:21000` | le port par défaut d'Atlas ; accepté pour `service` sans mot de passe ni jeton, pour Kerberos avec un avertissement, et pour tout mode sur une adresse de boucle locale |
 | haute disponibilité | deux adresses, séparées par une virgule | la redirection du serveur passif vers l'actif est suivie ; une adresse muette est mise de côté |
 
@@ -32,7 +33,7 @@ Pendant le développement, le serveur a tourné contre des conteneurs d'Apache A
 
 | Mode | D'Atlas et de Knox | Du fournisseur d'identité |
 |---|---|---|
-| `jwt` | un Knox (ou un Atlas) qui vérifie un JWT porteur : sa signature, son émetteur, son audience, et la claim d'utilisateur qu'il lit. Vérifiez le fournisseur JWT de `cdp-proxy-api` sur votre version de Knox | l'échange de jetons pour le client confidentiel de ce serveur, avec l'audience qu'accepte Knox |
+| `jwt` | un Knox (ou un Atlas) qui vérifie un JWT porteur : sa signature, son émetteur, son audience, et la claim d'utilisateur qu'il lit. Vérifiez le fournisseur JWT de la topologie sur votre version de Knox | l'échange de jetons pour le client confidentiel de ce serveur, avec l'audience qu'accepte Knox |
 | `impersonation` | Kerberos sur Atlas, et `atlas.proxyuser.<principal>.hosts`, `.users`, `.groups` dans `atlas-application.properties` pour le principal du serveur. Atlas n'honore `doAs` que sur une requête Kerberos, d'après son code : vérifiez-le sur le cluster cible | des jetons émis pour ce serveur, avec une claim d'utilisateur qui porte l'identifiant qu'Atlas connaît |
 | `service` | un compte avec des droits de lecture dans Ranger | des jetons émis pour ce serveur, sauf si l'authentification est désactivée |
 

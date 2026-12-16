@@ -52,7 +52,7 @@ akko-mcp-trino définit un protocole `ContextProvider` (`akko_mcp_trino.context`
   - Refus de démarrer avec un mot de passe ou un jeton Knox sur http.
 - **Correspondance Trino ↔ Atlas (`provider.py`).** `catalog.schema.table` correspond à `schema.table@<cluster>` via `ATLAS_CLUSTERS` et `ATLAS_TABLE_TYPES`. Les entités et relations non `ACTIVE` sont ignorées.
 - **Tests.**
-  - Rejeu d'enregistrements anonymisés d'Atlas 2.1 (CDP 7.1.9) et 2.4 (CDP 7.3.x).
+  - Rejeu d'enregistrements anonymisés d'Atlas 2.1 et 2.4.
   - Faux SPNEGO.
   - Tests de contrat.
 
@@ -107,7 +107,7 @@ AtlasClient : adresses HA, bascule, corps borné, codes Atlas
    │     impersonation → SPNEGO du compte du serveur + doAs=<sujet vérifié>
    │     service       → Basic, jeton Knox ou Kerberos (un seul compte)
    ▼
-Apache Atlas (direct ou via Knox cdp-proxy-api)
+Apache Atlas (direct ou via Knox)
 ```
 
 ### 3.1 Identité (`ATLAS_IDENTITY_MODE`)

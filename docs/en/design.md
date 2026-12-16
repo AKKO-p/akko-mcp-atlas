@@ -69,7 +69,7 @@ base for our project:
   `schema.table@<cluster>` through `ATLAS_CLUSTERS` and `ATLAS_TABLE_TYPES`. Entities and
   relationships that are not `ACTIVE` are ignored.
 - **Tests.**
-  - Replay of anonymised recordings of Atlas 2.1 (CDP 7.1.9) and 2.4 (CDP 7.3.x).
+  - Replay of anonymised recordings of Atlas 2.1 and 2.4.
   - Fake SPNEGO.
   - Contract tests.
 
@@ -126,7 +126,7 @@ AtlasClient: HA addresses, failover, bounded body, Atlas codes
    │     impersonation → SPNEGO of the server's account + doAs=<verified subject>
    │     service       → Basic, Knox token or Kerberos (one account)
    ▼
-Apache Atlas (direct or through Knox cdp-proxy-api)
+Apache Atlas (direct or through Knox)
 ```
 
 ### 3.1 Identity (`ATLAS_IDENTITY_MODE`)

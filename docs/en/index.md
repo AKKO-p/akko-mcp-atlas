@@ -2,7 +2,7 @@
 
 **English** · [Français](../fr/index.md)
 
-akko-mcp-atlas is an MCP server for Apache Atlas, the data catalogue of Cloudera CDP. Through it,
+akko-mcp-atlas is an MCP server for the Apache Atlas data catalogue. Through it,
 an agent searches the catalogue, reads entities, classifications, glossary terms, types and
 lineage, with the rights of the user it acts for, and changes nothing. Start with the
 [quickstart](quickstart.md), then open the page you need.
@@ -14,7 +14,7 @@ These pages describe `main`. The documentation of a release is at its tag.
 | Page | What it covers |
 |---|---|
 | [Quickstart](quickstart.md) | a local Atlas, the server, a host, a first question |
-| [Compatibility](compatibility.md) | the CDP, Atlas, Knox and Python versions, the addresses, what each mode needs |
+| [Compatibility](compatibility.md) | the Atlas, Knox and Python versions, the addresses, what each mode needs |
 
 ## Do
 

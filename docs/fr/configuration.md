@@ -22,7 +22,7 @@ lui-même : la porte d'entrée, les outils et leurs bornes, l'audit et le proces
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `ATLAS_URL` | l'adresse d'Atlas, ou plusieurs adresses séparées par des virgules pour une paire en haute disponibilité : via Knox, `https://<knox>:8443/gateway/cdp-proxy-api/atlas` ; en direct, `https://<hôte>:31443` (TLS) ou `http://<hôte>:21000`. Le serveur ajoute lui-même `/api/atlas/...`. Chaque adresse est une URL `http` ou `https` avec un hôte, sans identifiants, requête ni fragment ; un `/` final est retiré. Voir [Compatibilité](compatibility.md#adresses) | aucun (obligatoire) |
+| `ATLAS_URL` | l'adresse d'Atlas, ou plusieurs adresses séparées par des virgules pour une paire en haute disponibilité : via Knox, `https://<knox>:8443/gateway/<topologie>/atlas` ; en direct, `https://<hôte>:21443` (TLS) ou `http://<hôte>:21000`. Le serveur ajoute lui-même `/api/atlas/...`. Chaque adresse est une URL `http` ou `https` avec un hôte, sans identifiants, requête ni fragment ; un `/` final est retiré. Voir [Compatibilité](compatibility.md#adresses) | aucun (obligatoire) |
 | `ATLAS_IDENTITY_MODE` | qui Atlas voit : `jwt`, `impersonation` ou `service` (voir [Identité](identity.md)). Une valeur inconnue ou vide est une erreur de démarrage | `jwt` |
 | `ATLAS_AUTH` | comment le serveur authentifie ses propres requêtes : `kerberos` en `impersonation` (obligatoire) ; `basic`, `knox` ou `kerberos` en `service`. Doit rester vide en `jwt`, qui ne détient aucun compte | `basic` en `service` |
 | `ATLAS_USER` | `service` avec `basic` : le compte Atlas | aucun |

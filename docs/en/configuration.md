@@ -21,7 +21,7 @@ tools and their bounds, the audit and the process.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `ATLAS_URL` | the address of Atlas, or several addresses separated by commas for a high-availability pair: through Knox, `https://<knox>:8443/gateway/cdp-proxy-api/atlas`; directly, `https://<host>:31443` (TLS) or `http://<host>:21000`. The server adds `/api/atlas/...` itself. Each address is an `http` or `https` URL with a host, without credentials, query or fragment; a trailing `/` is dropped. See [Compatibility](compatibility.md#addresses) | none (required) |
+| `ATLAS_URL` | the address of Atlas, or several addresses separated by commas for a high-availability pair: through Knox, `https://<knox>:8443/gateway/<topology>/atlas`; directly, `https://<host>:21443` (TLS) or `http://<host>:21000`. The server adds `/api/atlas/...` itself. Each address is an `http` or `https` URL with a host, without credentials, query or fragment; a trailing `/` is dropped. See [Compatibility](compatibility.md#addresses) | none (required) |
 | `ATLAS_IDENTITY_MODE` | who Atlas sees: `jwt`, `impersonation` or `service` (see [Identity](identity.md)). An unknown or empty value is a startup error | `jwt` |
 | `ATLAS_AUTH` | how the server authenticates its own requests: `kerberos` in `impersonation` (required); `basic`, `knox` or `kerberos` in `service`. Must be unset in `jwt`, which holds no account | `basic` in `service` |
 | `ATLAS_USER` | `service` with `basic`: the Atlas account | none |

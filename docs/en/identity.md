@@ -9,7 +9,7 @@ flowchart LR
     Host["MCP host<br/>(Claude, Cursor, VS Code, an agent)"]
     IdP["Identity provider<br/>(OIDC, JWKS, token exchange)"]
     Server["akko-mcp-atlas"]
-    Knox["Knox<br/>(cdp-proxy-api)"]
+    Knox["Knox<br/>(topology)"]
     Atlas["Apache Atlas"]
     Ranger["Ranger<br/>(Atlas policies)"]
 
@@ -69,11 +69,11 @@ make the audience Knox accepts available to it. With Keycloak:
 - map the user name Atlas and Ranger know into the claim the server reads, and into the claim
   Knox reads.
 
-On the Knox side, the `cdp-proxy-api` topology must accept a Bearer JWT from your identity
+On the Knox side, the topology that exposes Atlas must accept a Bearer JWT from your identity
 provider: its JWT federation provider verifies the signature (against the provider's public key
 or JWKS), the issuer and the audience you request, and passes the user it names to Atlas. How
-this is configured differs between Knox 1.3.0 (CDP 7.1.9) and Knox 2.1.0 (CDP 7.3.2), and in
-Cloudera Manager: check it on your cluster. Without Knox, an Atlas that verifies Bearer tokens
+this is configured depends on your Knox version and on how it is managed: check it on your
+cluster. Without Knox, an Atlas that verifies Bearer tokens
 itself is needed for this mode.
 
 The [`integration/`](../../integration/) folder holds a Keycloak realm and an Atlas, run together.
@@ -103,12 +103,11 @@ export ATLAS_IDENTITY_MODE=impersonation
 export ATLAS_AUTH=kerberos
 export ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM
 export ATLAS_KEYTAB=/etc/security/keytabs/mcp-atlas.keytab
-export ATLAS_URL=https://atlas.example.com:31443
+export ATLAS_URL=https://atlas.example.com:21443
 ```
 
 Each request carries `doAs=<caller>` in its query. Atlas must allow the server's principal to act
-as a proxy user, in `atlas-application.properties` (in Cloudera Manager, through the safety valve
-of Atlas), with the short name the principal maps to:
+as a proxy user, in `atlas-application.properties`, with the short name the principal maps to:
 
 ```text
 atlas.proxyuser.mcp-atlas.hosts=mcp.example.com

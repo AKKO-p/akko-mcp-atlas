@@ -99,8 +99,7 @@ Helm ([`charts/akko-mcp-atlas`](charts/akko-mcp-atlas/)) et les signe.
 
 ## Signaler un bogue
 
-Ouvrez un ticket avec la version (`akko-mcp-atlas --version`), les versions d'Atlas et de Knox (ou
-la version de CDP), le mode d'identité, le transport, le `X-Reason` et l'id de requête en cause,
+Ouvrez un ticket avec la version (`akko-mcp-atlas --version`), les versions d'Atlas et de Knox, le mode d'identité, le transport, le `X-Reason` et l'id de requête en cause,
 et la plus petite configuration qui le reproduit (`akko-mcp-atlas --check` l'affiche sans
 secrets). Ne collez jamais un jeton, un mot de passe ou un keytab.
 

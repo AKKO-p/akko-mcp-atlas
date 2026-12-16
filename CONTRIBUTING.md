@@ -92,8 +92,7 @@ pin their base images by digest and their system packages by version. The releas
 
 ## Reporting a bug
 
-Open an issue with the version (`akko-mcp-atlas --version`), the Atlas and Knox versions (or the
-CDP release), the identity mode, the transport, the relevant `X-Reason` and request id, and the
+Open an issue with the version (`akko-mcp-atlas --version`), the Atlas and Knox versions, the identity mode, the transport, the relevant `X-Reason` and request id, and the
 smallest configuration that reproduces it (`akko-mcp-atlas --check` prints it without secrets).
 Never paste a token, a password or a keytab.
 

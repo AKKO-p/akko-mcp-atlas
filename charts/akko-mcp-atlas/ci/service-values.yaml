@@ -1,7 +1,7 @@
 # Service mode behind Knox: one Knox token for every caller (a file of existingSecret), callers
 # still verified at the door.
 atlas:
-  urls: [https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas]
+  urls: [https://knox.example.internal:8443/gateway/default/atlas]
   identityMode: service
   auth: knox
 auth:

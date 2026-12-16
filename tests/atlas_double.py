@@ -4,7 +4,7 @@
 ``transport`` and no request leaves the process. A route answers a JSON document, a status
 with an Atlas error code, raw bytes, or anything a callable returns; an unknown path
 answers 404 ATLAS-404-00-005, as Atlas does for an unknown GUID. The documents below are
-shaped as Atlas 2.1 and 2.4 answer them (CDP 7.1.9 SP1 and 7.3.2).
+shaped as Atlas 2.1 and 2.4 answer them.
 """
 
 from __future__ import annotations

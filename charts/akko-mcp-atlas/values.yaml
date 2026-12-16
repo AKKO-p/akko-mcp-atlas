@@ -143,7 +143,7 @@ server:
 
 atlas:
   # The addresses of Atlas (ATLAS_URL), such as https://atlas.example.internal:21443, or the
-  # Knox gateway's https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas. Required.
+  # Knox gateway's https://knox.example.internal:8443/gateway/default/atlas. Required.
   # Several addresses are a high-availability pair: /ready and each request go to the active
   # one. https is required by every mode but `service` with Kerberos; http to localhost (a
   # sidecar in extraContainers) never leaves the pod and counts as https.

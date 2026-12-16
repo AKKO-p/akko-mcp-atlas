@@ -315,7 +315,7 @@ server reads it: `identity_mode`, `trino_catalogs` (the catalogs `ATLAS_CLUSTERS
 `table_types`.
 
 ```json
-{"atlas_version": "2.1.0.7.1.9.1000-1", "atlas_name": "apache-atlas", "identity_mode": "jwt",
+{"atlas_version": "2.4.0", "atlas_name": "apache-atlas", "identity_mode": "jwt",
  "trino_catalogs": ["hive", "iceberg"], "table_types": ["hive_table", "iceberg_table"]}
 ```
 
