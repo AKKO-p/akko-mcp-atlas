@@ -1,0 +1,158 @@
+{{- include "mcp-atlas.validate" . }}
+{{- $v := .Values }}
+{{- $ca := include "mcp-atlas.caEnabled" . }}
+{{- $auth := include "mcp-atlas.atlasAuth" . }}
+{{- $secrets := include "mcp-atlas.secretsDir" . }}
+{{- /* Numeric settings the values leave to the server's default are not written. */}}
+{{- $optional := dict
+  "ATLAS_TIMEOUT_SECONDS" $v.atlas.timeoutSeconds
+  "ATLAS_CONNECT_TIMEOUT_SECONDS" $v.atlas.connectTimeoutSeconds
+  "ATLAS_MAX_CONCURRENT_REQUESTS" $v.atlas.maxConcurrentRequests
+  "ATLAS_MAX_RESPONSE_BYTES" $v.atlas.maxResponseBytes
+  "ATLAS_TOKEN_EXCHANGE_TIMEOUT_SECONDS" $v.atlas.tokenExchange.timeoutSeconds
+  "MCP_JWT_LEEWAY_SECONDS" $v.auth.leewaySeconds
+  "MCP_CALL_TIMEOUT_SECONDS" $v.limits.callTimeoutSeconds
+  "MCP_SEARCH_LIMIT" $v.limits.searchLimit
+  "MCP_SEARCH_MAX_LIMIT" $v.limits.searchMaxLimit
+  "MCP_SEARCH_MAX_OFFSET" $v.limits.searchMaxOffset
+  "MCP_DSL_MAX_CHARS" $v.limits.dslMaxChars
+  "MCP_QUERY_MAX_CHARS" $v.limits.queryMaxChars
+  "MCP_LINEAGE_DEPTH" $v.limits.lineageDepth
+  "MCP_LINEAGE_MAX_DEPTH" $v.limits.lineageMaxDepth
+  "MCP_LINEAGE_MAX_ENTITIES" $v.limits.lineageMaxEntities
+  "MCP_MAX_RELATIONS" $v.limits.maxRelations
+  "MCP_AUDIT_EVENTS" $v.limits.auditEvents
+  "MCP_AUDIT_EVENTS_MAX" $v.limits.auditEventsMax
+  "MCP_TEXT_CHARS" $v.limits.textChars
+  "MCP_MAX_RESULT_BYTES" $v.limits.maxResultBytes
+  "MCP_MAX_CONCURRENT_CALLS" $v.limits.maxConcurrentCalls
+  "MCP_MAX_CONCURRENT_CALLS_PER_CALLER" $v.limits.maxConcurrentCallsPerCaller
+  "MCP_RATE_LIMIT_CALLER_PER_MINUTE" $v.limits.rateLimitCallerPerMinute
+  "MCP_RATE_LIMIT_CALLER_BURST" $v.limits.rateLimitCallerBurst
+  "MCP_RATE_LIMIT_CLIENT_PER_MINUTE" $v.limits.rateLimitClientPerMinute
+  "MCP_RATE_LIMIT_CLIENT_BURST" $v.limits.rateLimitClientBurst
+  "MCP_READY_TIMEOUT_SECONDS" $v.limits.readyTimeoutSeconds
+  "MCP_READY_CACHE_SECONDS" $v.limits.readyCacheSeconds
+  "MCP_READY_KEEP_SECONDS" $v.limits.readyKeepSeconds
+  "MCP_REQUEST_HEADER_SECONDS" $v.limits.requestHeaderSeconds
+  "MCP_REQUEST_BODY_SECONDS" $v.limits.requestBodySeconds
+  "MCP_AUDIT_REFUSALS_PER_MINUTE" $v.server.auditRefusalsPerMinute
+  "MCP_AUDIT_MAX_NAMES" $v.server.auditMaxNames
+  "MCP_SHUTDOWN_DELAY_SECONDS" $v.shutdown.delaySeconds
+  "MCP_SHUTDOWN_TIMEOUT_SECONDS" (include "mcp-atlas.shutdownTimeout" . | float64)
+}}
+# Settings only: the secrets are files of the mounted existingSecret (the *_FILE settings name
+# them), never written here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mcp-atlas.fullname" . }}
+  labels:
+    {{- include "mcp-atlas.labels" . | nindent 4 }}
+data:
+  MCP_TRANSPORT: {{ $v.transport | quote }}
+  MCP_PORT: {{ $v.ports.mcp | quote }}
+  MCP_STATELESS_HTTP: {{ $v.server.statelessHttp | toString | quote }}
+  MCP_HEALTH_PORT: {{ $v.ports.health | quote }}
+  {{- with $v.server.name }}
+  MCP_SERVER_NAME: {{ . | quote }}
+  {{- end }}
+  {{- with $v.server.toolPlugins }}
+  MCP_TOOL_PLUGINS: {{ join "," . | quote }}
+  {{- end }}
+  {{- with $v.server.extensions }}
+  MCP_EXTENSIONS: {{ join "," . | quote }}
+  {{- end }}
+  {{- if not (kindIs "invalid" $v.server.toolsets) }}
+  MCP_TOOLSETS: {{ join "," $v.server.toolsets | quote }}
+  {{- end }}
+  {{- with $v.server.tools }}
+  MCP_TOOLS: {{ join "," . | quote }}
+  {{- end }}
+  {{- with $v.server.excludeTools }}
+  MCP_EXCLUDE_TOOLS: {{ join "," . | quote }}
+  {{- end }}
+  MCP_LOG_FORMAT: {{ $v.server.logFormat | quote }}
+  {{- with $v.server.logLevel }}
+  MCP_LOG_LEVEL: {{ . | quote }}
+  {{- end }}
+  MCP_AUDIT_REQUIRED: {{ $v.server.auditRequired | toString | quote }}
+  {{- with $v.server.trustedProxies }}
+  MCP_TRUSTED_PROXIES: {{ join "," . | quote }}
+  {{- end }}
+  ATLAS_URL: {{ join "," $v.atlas.urls | quote }}
+  ATLAS_IDENTITY_MODE: {{ $v.atlas.identityMode | quote }}
+  {{- if ne $auth "none" }}
+  ATLAS_AUTH: {{ $auth | quote }}
+  {{- end }}
+  {{- if eq $auth "basic" }}
+  ATLAS_USER: {{ $v.atlas.user | quote }}
+  ATLAS_PASSWORD_FILE: {{ printf "%s/atlas-password" $secrets | quote }}
+  {{- else if eq $auth "knox" }}
+  ATLAS_KNOX_TOKEN_FILE: {{ printf "%s/knox-token" $secrets | quote }}
+  {{- else if eq $auth "kerberos" }}
+  ATLAS_PRINCIPAL: {{ $v.atlas.kerberos.principal | quote }}
+  ATLAS_KEYTAB: {{ include "mcp-atlas.keytabPath" . | quote }}
+  {{- with $v.atlas.kerberos.spn }}
+  ATLAS_SPN: {{ . | quote }}
+  {{- end }}
+  {{- if $v.atlas.kerberos.krb5ConfigMap }}
+  KRB5_CONFIG: {{ include "mcp-atlas.krb5ConfPath" . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- with $v.atlas.clusters }}
+  ATLAS_CLUSTERS: {{ toJson . | quote }}
+  {{- end }}
+  {{- with $v.atlas.tableTypes }}
+  ATLAS_TABLE_TYPES: {{ join "," . | quote }}
+  {{- end }}
+  {{- if eq $ca "true" }}
+  ATLAS_CA_BUNDLE: {{ include "mcp-atlas.caPath" . | quote }}
+  {{- end }}
+  {{- with $v.atlas.proxy }}
+  ATLAS_PROXY: {{ . | quote }}
+  {{- end }}
+  {{- if eq $v.atlas.identityMode "jwt" }}
+  {{- $te := $v.atlas.tokenExchange }}
+  ATLAS_TOKEN_EXCHANGE_URL: {{ $te.url | quote }}
+  ATLAS_TOKEN_EXCHANGE_CLIENT_ID: {{ $te.clientId | quote }}
+  ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE: {{ printf "%s/token-exchange-client-secret" $secrets | quote }}
+  ATLAS_TOKEN_EXCHANGE_AUDIENCE: {{ $te.audience | quote }}
+  {{- with $te.scope }}
+  ATLAS_TOKEN_EXCHANGE_SCOPE: {{ . | quote }}
+  {{- end }}
+  ATLAS_TOKEN_EXCHANGE_VERIFY: {{ ternary (include "mcp-atlas.caPath" .) ($te.verify | toString) (and $te.verify (eq $ca "true")) | quote }}
+  {{- end }}
+  MCP_AUTH_ENABLED: {{ $v.auth.enabled | toString | quote }}
+  MCP_AUTH_REQUIRED: {{ $v.auth.required | toString | quote }}
+  {{- if $v.auth.enabled }}
+  MCP_JWKS_URL: {{ $v.auth.jwksUrl | quote }}
+  {{- with $v.auth.issuer }}
+  MCP_OIDC_ISSUER: {{ . | quote }}
+  {{- end }}
+  {{- with $v.auth.audience }}
+  MCP_OIDC_AUDIENCE: {{ . | quote }}
+  {{- end }}
+  {{- with $v.auth.resourceUrl }}
+  MCP_RESOURCE_URL: {{ . | quote }}
+  {{- end }}
+  {{- with $v.auth.userClaim }}
+  MCP_JWT_USER_CLAIM: {{ . | quote }}
+  {{- end }}
+  {{- with $v.auth.algorithms }}
+  MCP_JWT_ALGORITHMS: {{ join "," . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- with $v.auth.allowedHosts }}
+  MCP_ALLOWED_HOSTS: {{ join "," . | quote }}
+  {{- end }}
+  {{- range $name, $value := $optional }}
+  {{- if not (kindIs "invalid" $value) }}
+  {{- /* A whole number reads as one (10000, never 1e+04). */}}
+  {{ $name }}: {{ ternary (int64 $value | toString) ($value | toString) (eq (float64 $value) (float64 (int64 $value))) | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if and (eq $ca "true") $v.ca.setSslCertFile }}
+  SSL_CERT_FILE: {{ include "mcp-atlas.caPath" . | quote }}
+  {{- end }}
+  PYTHONDONTWRITEBYTECODE: "1"

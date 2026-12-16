@@ -1,0 +1,366 @@
+"""The settings of the connection to Atlas, read from the environment and checked once.
+
+Every check raises ``ValueError``, so the server refuses to start; no message names an
+address, a proxy or a secret. What a mode of ``ATLAS_IDENTITY_MODE`` takes:
+
+- ``jwt``: no account of its own. Each request carries the token the identity provider
+  exchanged for the caller (``Authorization: Bearer``), so every address of ``ATLAS_URL``
+  must be https; a password, a Knox token or a keytab is refused, so that none is held
+  for nothing.
+- ``impersonation``: the server's Kerberos account (``ATLAS_AUTH=kerberos``, its principal
+  and keytab), and ``doAs=<caller>`` on each request. https only: over plain http anyone on
+  the path could change the ``doAs`` of a request the server authenticated.
+- ``service``: one account, ``ATLAS_AUTH`` ``basic`` (``ATLAS_USER``, ``ATLAS_PASSWORD``),
+  ``knox`` (``ATLAS_KNOX_TOKEN``) or ``kerberos``. A password or a Knox token is refused
+  over plain http; Kerberos over http starts, with a warning.
+
+http to a loopback address (``localhost``, ``127.0.0.0/8``, ``::1``) never leaves the host
+and is taken as https is: a sidecar, a forwarded port, a local Atlas.
+
+A secret may come from a file (``ATLAS_PASSWORD_FILE``, ``ATLAS_KNOX_TOKEN_FILE``), read
+again when it is rotated.
+"""
+
+import ipaddress
+import json
+import os
+import ssl
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from urllib.parse import urlsplit
+
+from ..config import IMPERSONATION, JWT, SERVICE
+from .secrets import FileSecret, secret_setting
+from .spnego import load_spnego
+
+NONE, BASIC, KNOX, KERBEROS = "none", "basic", "knox", "kerberos"
+# Settings of Basic and Knox, refused with Kerberos so that none is silently ignored.
+_BASIC_SETTINGS = (
+    "ATLAS_USER",
+    "ATLAS_PASSWORD",
+    "ATLAS_PASSWORD_FILE",
+    "ATLAS_KNOX_TOKEN",
+    "ATLAS_KNOX_TOKEN_FILE",
+)
+_KERBEROS_SETTINGS = ("ATLAS_PRINCIPAL", "ATLAS_KEYTAB", "ATLAS_SPN")
+# The entity types of a table, under which describe_table looks a Trino name up.
+DEFAULT_TABLE_TYPES = ("hive_table", "iceberg_table")
+DEFAULT_TIMEOUT_SECONDS = 10.0
+# Well under a call's budget, so that a silent address gives way to the next one in time.
+DEFAULT_CONNECT_TIMEOUT_SECONDS = 2.0
+DEFAULT_MAX_CONCURRENT_REQUESTS = 16
+MAX_CONCURRENT_REQUESTS = 256
+# The longest body of one answer, once decoded: 16 MiB, and never under 1 MiB.
+DEFAULT_MAX_RESPONSE_BYTES = 16_777_216
+MIN_RESPONSE_BYTES = 1_048_576
+
+
+@dataclass(frozen=True)
+class AtlasSettings:
+    """The connection's settings, as ``read_settings`` validated them.
+
+    ``auth`` is how the server authenticates its own requests: ``none`` in the ``jwt``
+    mode (the caller's exchanged token goes with each request), ``kerberos`` in the
+    ``impersonation`` mode, and the account of the ``service`` mode. ``clusters`` maps a
+    Trino catalog, folded to lower case, to its Atlas cluster (empty: no Trino name is
+    resolved).
+    """
+
+    urls: tuple[str, ...]
+    identity_mode: str = JWT
+    auth: str = NONE
+    user: str = ""
+    principal: str = ""
+    keytab: str = field(default="", repr=False)
+    spn: str = ""
+    clusters: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    table_types: tuple[str, ...] = DEFAULT_TABLE_TYPES
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    connect_timeout_seconds: float = DEFAULT_CONNECT_TIMEOUT_SECONDS
+    max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
+    verify: ssl.SSLContext | bool = field(default=True, repr=False, compare=False)
+    proxy: str = field(default="", repr=False)
+    _secret: FileSecret | str = field(default="", repr=False)
+
+    def warnings(self) -> list[str]:
+        """What these settings leave open, said at start and in ``--check``."""
+        if self.auth == KERBEROS and any(_plain(url) for url in self.urls):
+            return [
+                "ATLAS_URL has an http address: Kerberos authenticates the account, "
+                "but nothing authenticates Atlas or protects its answers without https"
+            ]
+        return []
+
+    def secret(self) -> str:
+        """Return the password or the Knox token, read again when its file was rotated."""
+        return self._secret.value() if isinstance(self._secret, FileSecret) else self._secret
+
+    def account(self) -> str:
+        """The server's own Atlas account, as the audit names it: the user, the principal,
+        ``knox-token`` for a Knox token, empty in the ``jwt`` mode."""
+        if self.auth == BASIC:
+            return self.user
+        if self.auth == KERBEROS:
+            return self.principal
+        return "knox-token" if self.auth == KNOX else ""
+
+    def describe(self) -> list[str]:
+        """Lines ``--check`` prints: the mode, the account and the addresses by count, never
+        an address or a secret."""
+        lines = [
+            f"atlas: {len(self.urls)} address(es), identity mode {self.identity_mode}, "
+            f"authentication {self.auth}"
+        ]
+        if self.clusters:
+            lines.append(
+                f"atlas: Trino catalogs mapped to clusters: {', '.join(sorted(self.clusters))}; "
+                f"table types {', '.join(self.table_types)}"
+            )
+        return lines
+
+
+def _urls(env: Mapping[str, str]) -> tuple[str, ...]:
+    """The addresses of ``ATLAS_URL``, without a trailing slash; the message never shows one."""
+    urls = tuple(u.strip().rstrip("/") for u in env.get("ATLAS_URL", "").split(",") if u.strip())
+    if not urls:
+        raise ValueError("ATLAS_URL is not set")
+    for url in urls:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("ATLAS_URL: each address must be an http or https URL with a host")
+        if parts.username or parts.password:
+            raise ValueError("ATLAS_URL: an address must not hold credentials")
+        if parts.query or parts.fragment or "?" in url or "#" in url:
+            raise ValueError("ATLAS_URL: an address must not hold a query or a fragment")
+        try:
+            parts.port
+        except ValueError:
+            raise ValueError(
+                "ATLAS_URL: an address has a port that is not a valid number"
+            ) from None
+    return urls
+
+
+def _plain(url: str) -> bool:
+    """Whether ``url`` is plain http to another host: http to a loopback address (a sidecar,
+    a port forwarded to this host, a local Atlas) never leaves the host."""
+    parts = urlsplit(url)
+    if parts.scheme != "http":
+        return False
+    host = (parts.hostname or "").lower()
+    if host == "localhost":
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return True
+
+
+def _clusters(env: Mapping[str, str]) -> Mapping[str, str]:
+    """``ATLAS_CLUSTERS``, its catalogs folded to lower case as Trino lists them; empty when
+    unset."""
+    text = env.get("ATLAS_CLUSTERS", "").strip()
+    if not text:
+        return MappingProxyType({})
+    try:
+        clusters = json.loads(text)
+    except ValueError:
+        raise ValueError("ATLAS_CLUSTERS is not JSON") from None
+    if not isinstance(clusters, dict) or not clusters:
+        raise ValueError("ATLAS_CLUSTERS must map each Trino catalog to an Atlas cluster")
+    folded: dict[str, str] = {}
+    for catalog, cluster in clusters.items():
+        if not catalog.strip() or not isinstance(cluster, str) or not cluster.strip():
+            raise ValueError("ATLAS_CLUSTERS must map each Trino catalog to an Atlas cluster")
+        key = catalog.strip().lower()
+        if key in folded:
+            raise ValueError("ATLAS_CLUSTERS names a catalog twice once folded to lower case")
+        folded[key] = cluster.strip()
+    return MappingProxyType(folded)
+
+
+def _positive(env: Mapping[str, str], name: str, default: float) -> float:
+    text = env.get(name, "").strip()
+    if not text:
+        return default
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError(f"{name} must be a positive number") from None
+    if not 0 < value < float("inf"):
+        raise ValueError(f"{name} must be a positive number")
+    return value
+
+
+def _integer(env: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
+    text = env.get(name, "").strip()
+    if not text:
+        return default
+    if not text.isdecimal() or not low <= int(text) <= high:
+        raise ValueError(f"{name} must be an integer between {low} and {high}")
+    return int(text)
+
+
+def _connect_timeout(env: Mapping[str, str]) -> float:
+    connect = _positive(env, "ATLAS_CONNECT_TIMEOUT_SECONDS", DEFAULT_CONNECT_TIMEOUT_SECONDS)
+    timeout = _positive(env, "ATLAS_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)
+    if connect >= timeout:
+        raise ValueError(
+            "ATLAS_CONNECT_TIMEOUT_SECONDS must be below ATLAS_TIMEOUT_SECONDS: "
+            "lower it or raise ATLAS_TIMEOUT_SECONDS"
+        )
+    return connect
+
+
+def _verify(env: Mapping[str, str]) -> ssl.SSLContext | bool:
+    path = env.get("ATLAS_CA_BUNDLE", "").strip()
+    if not path:
+        return True
+    try:
+        return ssl.create_default_context(cafile=path)
+    except (OSError, ssl.SSLError) as exc:
+        raise ValueError(f"ATLAS_CA_BUNDLE: cannot read the file ({type(exc).__name__})") from None
+
+
+def _proxy(env: Mapping[str, str]) -> str:
+    proxy = env.get("ATLAS_PROXY", "").strip()
+    if proxy:
+        parts = urlsplit(proxy)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("ATLAS_PROXY must be an http or https URL with a host")
+    return proxy
+
+
+def _set(env: Mapping[str, str], names: tuple[str, ...]) -> list[str]:
+    return [name for name in names if env.get(name, "").strip()]
+
+
+def _kerberos(env: Mapping[str, str]) -> dict:
+    for name in ("ATLAS_PRINCIPAL", "ATLAS_KEYTAB"):
+        if not env.get(name, "").strip():
+            raise ValueError(f"ATLAS_AUTH=kerberos needs {name}")
+    if _set(env, _BASIC_SETTINGS):
+        raise ValueError("ATLAS_AUTH=kerberos does not take a user, a password or a token")
+    spn = env.get("ATLAS_SPN", "").strip()
+    service, at, host = spn.partition("@")
+    if spn and (not at or not service or not host):
+        raise ValueError("ATLAS_SPN must read <service>@<host>, such as HTTP@atlas.example")
+    keytab = env["ATLAS_KEYTAB"].strip()
+    if not os.path.isfile(keytab) or not os.access(keytab, os.R_OK):
+        raise ValueError("ATLAS_KEYTAB: the file cannot be read")
+    load_spnego()
+    return {
+        "spn": spn,
+        "auth": KERBEROS,
+        "principal": env["ATLAS_PRINCIPAL"].strip(),
+        "keytab": keytab,
+    }
+
+
+def _account(env: Mapping[str, str]) -> dict:
+    """The authentication of the ``service`` mode, by keyword of ``AtlasSettings``."""
+    auth = env.get("ATLAS_AUTH", "").strip().lower()
+    if auth == KERBEROS:
+        return _kerberos(env)
+    if auth not in ("", BASIC, KNOX):
+        raise ValueError("ATLAS_AUTH must be basic, knox or kerberos")
+    if _set(env, _KERBEROS_SETTINGS):
+        raise ValueError("ATLAS_PRINCIPAL, ATLAS_KEYTAB and ATLAS_SPN need ATLAS_AUTH=kerberos")
+    user = env.get("ATLAS_USER", "").strip()
+    password = secret_setting(env, "ATLAS_PASSWORD")
+    token = secret_setting(env, "ATLAS_KNOX_TOKEN")
+    if token and (user or password):
+        raise ValueError("set either ATLAS_USER and ATLAS_PASSWORD, or ATLAS_KNOX_TOKEN")
+    if auth == KNOX and not token:
+        raise ValueError("ATLAS_AUTH=knox needs ATLAS_KNOX_TOKEN or ATLAS_KNOX_TOKEN_FILE")
+    if token:
+        return {"auth": KNOX, "_secret": token}
+    if not user and not password:
+        raise ValueError(
+            "ATLAS_IDENTITY_MODE=service needs an account: ATLAS_USER and ATLAS_PASSWORD, "
+            "ATLAS_KNOX_TOKEN, or ATLAS_AUTH=kerberos"
+        )
+    if not password:
+        raise ValueError("ATLAS_USER is set without ATLAS_PASSWORD or ATLAS_PASSWORD_FILE")
+    if not user:
+        raise ValueError("ATLAS_PASSWORD is set without ATLAS_USER")
+    return {"auth": BASIC, "user": user, "_secret": password}
+
+
+def _auth(env: Mapping[str, str], mode: str, urls: tuple[str, ...]) -> dict:
+    """The authentication of the server's own requests in ``mode``."""
+    if mode == JWT:
+        named = _set(env, ("ATLAS_AUTH", *_BASIC_SETTINGS, *_KERBEROS_SETTINGS))
+        if named:
+            raise ValueError(
+                f"ATLAS_IDENTITY_MODE=jwt reads Atlas with the caller's exchanged token and "
+                f"takes no account of its own: unset {', '.join(named)}"
+            )
+        if any(_plain(url) for url in urls):
+            raise ValueError(
+                "ATLAS_IDENTITY_MODE=jwt sends the caller's token with each request: every "
+                "address of ATLAS_URL must be https"
+            )
+        return {"auth": NONE}
+    if mode == IMPERSONATION:
+        if env.get("ATLAS_AUTH", "").strip().lower() != KERBEROS:
+            raise ValueError(
+                "ATLAS_IDENTITY_MODE=impersonation authenticates the server's own account with "
+                "Kerberos, which Atlas requires to honour doAs: set ATLAS_AUTH=kerberos, "
+                "ATLAS_PRINCIPAL and ATLAS_KEYTAB"
+            )
+        if any(_plain(url) for url in urls):
+            raise ValueError(
+                "ATLAS_IDENTITY_MODE=impersonation names the caller in each request (doAs): "
+                "every address of ATLAS_URL must be https"
+            )
+        return _kerberos(env)
+    if mode != SERVICE:
+        raise ValueError("ATLAS_IDENTITY_MODE must be jwt, impersonation or service")
+    auth = _account(env)
+    if auth["auth"] in (BASIC, KNOX) and any(_plain(url) for url in urls):
+        raise ValueError(
+            "ATLAS_PASSWORD or ATLAS_KNOX_TOKEN (or its file) is set but an address of "
+            "ATLAS_URL is not https"
+        )
+    return auth
+
+
+def read_settings(env: Mapping[str, str]) -> AtlasSettings:
+    """Read and check every ``ATLAS_*`` setting of the connection; raises ``ValueError`` on
+    the first wrong one."""
+    urls = _urls(env)
+    mode = env.get("ATLAS_IDENTITY_MODE", JWT).strip().lower() or JWT
+    auth = _auth(env, mode, urls)
+    types = tuple(
+        dict.fromkeys(
+            t.strip()
+            for t in env.get("ATLAS_TABLE_TYPES", ",".join(DEFAULT_TABLE_TYPES)).split(",")
+            if t.strip()
+        )
+    )
+    if not types:
+        raise ValueError("ATLAS_TABLE_TYPES names no entity type")
+    return AtlasSettings(
+        urls,
+        identity_mode=mode,
+        clusters=_clusters(env),
+        table_types=types,
+        timeout_seconds=_positive(env, "ATLAS_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS),
+        connect_timeout_seconds=_connect_timeout(env),
+        max_concurrent_requests=_integer(
+            env,
+            "ATLAS_MAX_CONCURRENT_REQUESTS",
+            DEFAULT_MAX_CONCURRENT_REQUESTS,
+            1,
+            MAX_CONCURRENT_REQUESTS,
+        ),
+        max_response_bytes=_integer(
+            env, "ATLAS_MAX_RESPONSE_BYTES", DEFAULT_MAX_RESPONSE_BYTES, MIN_RESPONSE_BYTES, 2**31
+        ),
+        verify=_verify(env),
+        proxy=_proxy(env),
+        **auth,
+    )

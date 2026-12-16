@@ -1,0 +1,20 @@
+# The sdist carries the package, its tests and its examples.
+prune dist
+prune .venv
+prune wheelhouse
+# What the tests and the checks read besides the package (they run from the sdist in CI): the
+# texts, the locks and their scripts, the Dockerfiles, the workflows, the chart's README and
+# its values for chart-testing, the integration run, the MCP Registry entry.
+include LICENSE NOTICE README*.md DOCKERHUB.md CHANGELOG.md CONTRIBUTING*.md SECURITY*.md
+include CODE_OF_CONDUCT.md pytest.ini server.json glama.json .gitignore
+include Dockerfile Dockerfile.ubi9 .dockerignore MANIFEST.in
+include requirements/*.in requirements/*.txt scripts/*.sh .github/workflows/*.yml
+include charts/akko-mcp-atlas/README.md charts/akko-mcp-atlas/Chart.yaml
+include charts/akko-mcp-atlas/values.yaml charts/akko-mcp-atlas/values.schema.json
+graft charts/akko-mcp-atlas/ci
+graft charts/akko-mcp-atlas/templates
+graft integration
+graft docs
+recursive-include tests *.py *.json
+graft examples
+global-exclude __pycache__ *.py[cod]

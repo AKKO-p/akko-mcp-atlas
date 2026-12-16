@@ -1,0 +1,57 @@
+{{- $fullName := include "mcp-atlas.fullname" . }}
+{{- $endpoint := include "mcp-atlas.endpoint" . }}
+{{- $exposed := include "mcp-atlas.exposedTools" . | fromJsonArray }}
+akko-mcp-atlas {{ .Chart.AppVersion }} is installed as {{ $fullName }} in {{ .Release.Namespace }}.
+
+Transport {{ .Values.transport }}, endpoint {{ $endpoint }}, identity mode {{ .Values.atlas.identityMode }} (Atlas authentication: {{ include "mcp-atlas.atlasAuth" . }}),
+Atlas at {{ len .Values.atlas.urls }} address(es){{ with .Values.atlas.clusters }}, Trino catalogs mapped: {{ keys . | sortAlpha | join ", " }}{{ end }}.
+Tools exposed: {{ join ", " $exposed | default "none of the built-in ones" }}{{ with .Values.server.toolPlugins }}, and those of the plugins {{ join ", " . }}{{ end }}{{ with .Values.server.excludeTools }} (excluded: {{ join ", " . }}){{ end }}.
+{{- with (include "mcp-atlas.warnings" . | trim) }}
+
+{{ . }}
+{{- end }}
+{{- if and .Values.ingress.enabled (not .Values.ingress.tls) }}
+
+WARNING: the Ingress has no TLS: terminate it in front, or tokens cross the network in clear.
+{{- end }}
+{{- if eq .Values.atlas.identityMode "service" }}
+
+WARNING: service mode. Every request reads Atlas as {{ .Values.atlas.user | default .Values.atlas.kerberos.principal | default "the Knox token's account" }}, whoever calls; Atlas and Ranger cannot tell callers apart.
+{{- end }}
+
+AUDIT: the pods write it to their log and store nothing (no volume). A pod's log is rotated by size
+and goes with the pod: to keep the audit, the cluster's log collector must send this namespace's
+logs to a store of yours, the lines of the logger mcp.audit.{{ if ne .Values.server.logFormat "json" }} Set server.logFormat=json for it.{{ end }}
+
+1. Wait for the pods to be ready (/ready asks Atlas whether it is the active server):
+
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ $fullName }}
+
+   From your workstation, the MCP port and the health port (/health, /ready, /metrics) at once:
+
+  kubectl -n {{ .Release.Namespace }} port-forward deployment/{{ $fullName }} {{ .Values.ports.mcp }}:{{ .Values.ports.mcp }} {{ .Values.ports.health }}:{{ .Values.ports.health }}
+
+2. Print the effective configuration (never a secret) and any warning; exit 2 means
+   the server would refuse to start (add --strict to ask Atlas too):
+
+  kubectl -n {{ .Release.Namespace }} exec deployment/{{ $fullName }} -- akko-mcp-atlas --check
+
+3. Run the chart's test (health, readiness and --check, in a pod of its own):
+
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs
+
+4. Connect an MCP host to:
+{{- if .Values.route.enabled }}
+  https://{{ .Values.route.host | default "<the Route's host>" }}{{ $endpoint }}   (Route, {{ .Values.route.tls.termination }} TLS)
+{{- else if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}{{ $endpoint }}   (Ingress)
+{{- end }}
+{{- else }}
+  http://{{ $fullName }}.{{ .Release.Namespace }}.svc:{{ .Values.ports.mcp }}{{ $endpoint }}   (in the cluster)
+  or, from your workstation:
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ $fullName }} {{ .Values.ports.mcp }}
+{{- end }}
+{{- if .Values.auth.enabled }}
+   The host sends the user's access token, issued for this server by the identity provider.
+{{- end }}

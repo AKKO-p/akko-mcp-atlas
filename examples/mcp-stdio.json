@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "atlas": {
+      "command": "uvx",
+      "args": [
+        "akko-mcp-atlas==0.1.0"
+      ],
+      "env": {
+        "MCP_TRANSPORT": "stdio",
+        "ATLAS_URL": "https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas",
+        "MCP_JWKS_URL": "https://idp.example.com/realms/data/protocol/openid-connect/certs",
+        "MCP_OIDC_ISSUER": "https://idp.example.com/realms/data",
+        "MCP_OIDC_AUDIENCE": "akko-mcp-atlas",
+        "MCP_JWT_USER_CLAIM": "preferred_username",
+        "ATLAS_TOKEN_EXCHANGE_URL": "https://idp.example.com/realms/data/protocol/openid-connect/token",
+        "ATLAS_TOKEN_EXCHANGE_CLIENT_ID": "akko-mcp-atlas",
+        "ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE": "<the path of a file holding this server's client secret>",
+        "ATLAS_TOKEN_EXCHANGE_AUDIENCE": "atlas",
+        "ATLAS_CLUSTERS": "{\"lakehouse\": \"cm\"}",
+        "MCP_USER_TOKEN": "<the user's access token, issued for the MCP server>"
+      }
+    }
+  }
+}

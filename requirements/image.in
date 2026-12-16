@@ -1,0 +1,5 @@
+# The container image: the dependencies the package declares (pyproject.toml), each locked with
+# its hashes in image.txt. The package itself is not locked (--unsafe-package): the image
+# installs its own wheel, without dependencies, after the lock, and pip check proves the lock
+# holds what it declares.
+-e file:.

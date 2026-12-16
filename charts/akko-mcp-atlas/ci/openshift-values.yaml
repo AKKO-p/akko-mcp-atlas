@@ -1,0 +1,42 @@
+# OpenShift: arbitrary UID, Route with edge TLS, NetworkPolicy from the router, internal CA.
+openshift: true
+replicaCount: 2
+podAntiAffinity: soft
+podDisruptionBudget:
+  enabled: true
+atlas:
+  urls: [https://atlas.example.internal:21443]
+  tokenExchange:
+    url: https://idp.example.internal/realms/data/protocol/openid-connect/token
+    clientId: akko-mcp-atlas
+    audience: atlas
+auth:
+  jwksUrl: https://idp.example.internal/realms/data/protocol/openid-connect/certs
+  issuer: https://idp.example.internal/realms/data
+  audience: akko-mcp-atlas
+  resourceUrl: https://mcp-atlas.example.internal/mcp
+  algorithms: [RS256, RS512]
+existingSecret:
+  name: mcp-atlas-credentials
+ca:
+  configMap: internal-ca
+  key: ca.pem
+route:
+  enabled: true
+  host: mcp-atlas.example.internal
+networkPolicy:
+  enabled: true
+  metrics:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            network.openshift.io/policy-group: monitoring
+  egress:
+    atlas:
+      to:
+        - ipBlock:
+            cidr: 192.0.2.11/32
+    identityProvider:
+      to:
+        - ipBlock:
+            cidr: 192.0.2.10/32

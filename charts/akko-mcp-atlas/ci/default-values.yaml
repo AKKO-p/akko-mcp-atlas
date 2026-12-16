@@ -1,0 +1,13 @@
+# The defaults (jwt mode, door on) with the values that have none.
+atlas:
+  urls: [https://atlas.example.internal:21443]
+  tokenExchange:
+    url: https://idp.example.internal/realms/data/protocol/openid-connect/token
+    clientId: akko-mcp-atlas
+    audience: atlas
+auth:
+  jwksUrl: https://idp.example.internal/realms/data/protocol/openid-connect/certs
+  issuer: https://idp.example.internal/realms/data
+  audience: akko-mcp-atlas
+existingSecret:
+  name: mcp-atlas-credentials

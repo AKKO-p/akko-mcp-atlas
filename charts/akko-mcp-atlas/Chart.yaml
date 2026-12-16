@@ -1,0 +1,22 @@
+apiVersion: v2
+name: akko-mcp-atlas
+description: Read-only MCP server for Apache Atlas, where each request reads the catalogue as the verified caller.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/AKKO-p/akko-mcp-atlas
+sources:
+  - https://github.com/AKKO-p/akko-mcp-atlas
+keywords:
+  - mcp
+  - apache-atlas
+  - data-catalog
+  - lineage
+  - model-context-protocol
+  - openshift
+maintainers:
+  - name: AKKO-p
+    url: https://github.com/AKKO-p
+annotations:
+  licenses: Apache-2.0

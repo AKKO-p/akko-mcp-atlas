@@ -1,0 +1,11 @@
+akko-mcp-atlas
+Copyright 2026 AKKO (https://akko-ai.com)
+
+This product includes software developed by AKKO and contributors,
+licensed under the Apache License, Version 2.0.
+
+It depends on the Model Context Protocol Python SDK, mcp (MIT), httpx (BSD-3),
+Starlette (BSD-3), uvicorn (BSD-3), prometheus_client (Apache 2.0), PyJWT (MIT)
+and cryptography (Apache 2.0 or BSD-3). With the kerberos extra, it depends on
+pyspnego (MIT); with the otel extra, on the OpenTelemetry SDK and its OTLP/HTTP
+exporter (Apache 2.0).

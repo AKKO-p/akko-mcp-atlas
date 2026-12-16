@@ -1,0 +1,23 @@
+# The checks (tests, lint, types, audit, licenses, build, the locks and the Dependabot file): the
+# tools the checks run, by name, each locked with its hashes in dev.txt, the only place their
+# versions live (the dev and test extras of pyproject.toml name them without a version), at the
+# versions of the image and of the release wherever they install the same package. Compiled on
+# the Python of the image, installed on each Python of the checks with build.txt
+# (scripts/lock.sh), as pip and setuptools are left out of this lock.
+# The -r lines order the compilation of the locks (image.in and release.in first), the -c lines
+# keep their versions.
+-r image.in
+-r release.in
+-c image.txt
+-c release.txt
+-e file:.[dev,test,otel]
+check-jsonschema
+mypy
+pip-audit
+pip-licenses
+pip-tools
+pyspnego
+pytest
+pytest-cov
+ruff
+uv

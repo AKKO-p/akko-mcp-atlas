@@ -1,0 +1,56 @@
+# Impersonation: the server's Kerberos account (a keytab from a Secret, the realm's krb5.conf
+# from a ConfigMap) and doAs=<caller>, two Atlas addresses (high availability), Trino catalogs
+# mapped to their Atlas cluster. Ingress in front, NetworkPolicy on.
+atlas:
+  urls:
+    - https://atlas-1.example.internal:21443
+    - https://atlas-2.example.internal:21443
+  identityMode: impersonation
+  kerberos:
+    principal: mcp-atlas@EXAMPLE.ORG
+    keytabSecret:
+      name: mcp-atlas-keytab
+    spn: HTTP@atlas.example.internal
+    krb5ConfigMap: krb5-conf
+  clusters:
+    lakehouse: cm
+    sales: primary
+  tableTypes: [hive_table, iceberg_table]
+auth:
+  jwksUrl: https://idp.example.internal/realms/data/protocol/openid-connect/certs
+  issuer: https://idp.example.internal/realms/data
+  audience: akko-mcp-atlas
+  userClaim: preferred_username
+ca:
+  secret: internal-ca
+limits:
+  callTimeoutSeconds: 90
+  lineageMaxDepth: 10
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: mcp-atlas.example.internal
+  tls:
+    - hosts: [mcp-atlas.example.internal]
+      secretName: mcp-atlas-example-internal-tls
+networkPolicy:
+  enabled: true
+  ingress:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    atlas:
+      to:
+        - ipBlock:
+            cidr: 192.0.2.20/31
+    identityProvider:
+      to:
+        - ipBlock:
+            cidr: 192.0.2.10/32
+    kdc:
+      to:
+        - ipBlock:
+            cidr: 192.0.2.30/32

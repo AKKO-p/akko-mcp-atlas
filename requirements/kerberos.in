@@ -1,0 +1,9 @@
+# The kerberos extra of the package (ATLAS_AUTH=kerberos: the impersonation mode, or a Kerberos
+# service account), which the image carries (its build stage builds the wheels of this lock) and
+# the license check reads: its requirement, as written in pyproject.toml, with the dependencies
+# of the image, at the same versions. gssapi and krb5 publish no Linux wheel: they are built
+# from their sdists, whose hashes are checked, against the system's MIT Kerberos (libkrb5-dev).
+# The -r line makes the image lock compile first.
+-r image.in
+-c image.txt
+pyspnego[kerberos]>=0.11,<1

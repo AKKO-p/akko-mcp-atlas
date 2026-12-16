@@ -1,0 +1,19 @@
+# Service mode behind Knox: one Knox token for every caller (a file of existingSecret), callers
+# still verified at the door.
+atlas:
+  urls: [https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas]
+  identityMode: service
+  auth: knox
+auth:
+  jwksUrl: https://idp.example.internal/realms/data/protocol/openid-connect/certs
+  issuer: https://idp.example.internal/realms/data
+  audience: akko-mcp-atlas
+existingSecret:
+  name: mcp-atlas-credentials
+server:
+  toolsets: [search, entity, lineage, admin]
+  excludeTools: [get_entity_audit]
+serviceMonitor:
+  enabled: true
+  labels:
+    release: prometheus
