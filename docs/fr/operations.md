@@ -90,8 +90,9 @@ jamais sous `WARNING`. Les loggers du SDK MCP suivent `MCP_SDK_LOG_LEVEL` (`WARN
 `INFO` ils écrivent chaque id de session MCP, en `DEBUG` chaque requête, arguments compris.
 Augmentez-le pour un diagnostic seulement ; `--check` dit ce qu'il écrit alors.
 
-Un échec pour joindre Atlas journalise une ligne, `atlas unreachable`, mot pour mot, et une
-adresse qui cesse de répondre est journalisée une fois, par sa position (`atlas address 2 of 2 in
+Un échec pour joindre Atlas journalise une ligne, `atlas unreachable`, mot pour mot, au plus une
+fois par minute : les échecs entre deux sont comptés dans la suivante (`atlas unreachable (12
+more since the last warning)`). Une adresse qui cesse de répondre est journalisée une fois, par sa position (`atlas address 2 of 2 in
 ATLAS_URL did not answer in time`), jamais par son nom.
 
 ### L'adresse du client
@@ -193,9 +194,12 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
   |---|---|---|
   | `mcp_atlas_requests_total` | `outcome` : `ok`, `not_found`, `bad_request`, `refused`, `too_large`, `unavailable` | requêtes envoyées à Atlas pour les outils |
   | `mcp_atlas_request_duration_seconds` | | latence d'une requête à Atlas, toutes les adresses essayées comprises |
+  | `mcp_atlas_failovers_total` | | requêtes qu'une autre adresse d'`ATLAS_URL` a reprises |
+  | `mcp_atlas_token_exchanges_total` | `result` : `cached`, `exchanged`, `refused`, `failed` | jetons pour Atlas obtenus par le mode `jwt` |
   | `mcp_atlas_tool_calls_total` | `tool`, `outcome` : `ok`, `error`, `timeout`, `cancelled`, `refused` | appels d'outils, d'après leurs lignes d'audit |
   | `mcp_atlas_tool_call_duration_seconds` | `tool` | durée d'un appel d'outil (seaux de 0,01 à 300 s) |
   | `mcp_atlas_tool_call_rows` | `tool` | éléments qu'un appel a renvoyés (1, 10, 100, 1000, 10000) |
+  | `mcp_atlas_tool_answers_truncated_total` | `tool`, `reason` : `limit`, `bytes` | réponses d'outil coupées, par une borne de l'outil ou par leur taille |
   | `mcp_atlas_tool_calls_in_flight` | | appels d'outils en cours dans le processus |
   | `mcp_atlas_request_refusals_total` | `reason` | requêtes refusées avant qu'un outil s'exécute, par la raison de leur ligne d'audit, `request_header_timeout` compris |
   | `mcp_atlas_ready_checks_total` | `result` | sondes de disponibilité, `ready` ou le code |
@@ -231,7 +235,7 @@ supérieur à la somme. En stdio, SIGTERM et Ctrl+C annulent aussitôt les appel
 Chaque réplique garde ses propres seaux de limites de débit, ses propres jetons échangés et son
 propre cache JWKS. `MCP_MAX_CONCURRENT_CALLS` (32) borne les appels d'un processus,
 `ATLAS_MAX_CONCURRENT_REQUESTS` (16) ses requêtes à Atlas ; une réponse d'Atlas est gardée en
-mémoire jusqu'à `ATLAS_MAX_RESPONSE_BYTES` (16 Mio) pendant sa mise en forme : dimensionnez la
+mémoire jusqu'à `ATLAS_MAX_RESPONSE_BYTES` (4 Mio) pendant sa mise en forme : dimensionnez la
 mémoire d'un pod pour les requêtes qu'il exécute à la fois.
 
 ## Mettre à jour

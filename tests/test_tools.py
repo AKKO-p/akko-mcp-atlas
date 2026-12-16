@@ -285,7 +285,8 @@ def test_a_search_answer_of_an_odd_shape_answers_no_entity(doc):
     """Atlas answering something else than a page of headers: no entity, no failure."""
     mcp, audit, _, _ = atlas_tools(FakeAtlas({"/v2/search/basic": doc}))
     out = run(mcp, "search_entities", query="x")
-    assert out == {"entities": [], "count": 0}
+    assert out["entities"] == [] and out["count"] == 0
+    assert out["hint"].startswith("nothing matched")
     assert audit.events[-1].rows == 0 and audit.events[-1].ok
 
 
@@ -490,15 +491,20 @@ def test_an_answer_without_an_entity_is_not_found(doc):
     """A document that holds no entity mapping: not_found."""
     mcp, _, _, _ = atlas_tools(FakeAtlas({f"/v2/entity/guid/{TABLE_GUID}": doc}))
     out = run(mcp, "get_entity", guid=TABLE_GUID)
-    assert out == {"error": "atlas answered no entity", "kind": "not_found"}
+    assert out == {
+        "error": "atlas answered no entity",
+        "kind": "not_found",
+        "hint": "find the entity with search_entities and use the guid it answers",
+    }
 
 
 def test_an_entity_without_a_guid_is_audited_without_one():
-    """No GUID in the answer: no entity noted."""
+    """No GUID in the answer: the entity asked is noted, before Atlas was asked, and no
+    other."""
     doc = {"entity": {"typeName": "x", "attributes": {"name": "n"}}}
     mcp, audit, _, _ = atlas_tools(FakeAtlas({"/v2/entity/guid/g1": doc}))
     assert run(mcp, "get_entity", guid="g1") == {"type": "x", "name": "n"}
-    assert audit.events[-1].entities == () and audit.events[-1].rows == 1
+    assert audit.events[-1].entities == ("g1",) and audit.events[-1].rows == 1
 
 
 def test_text_atlas_holds_is_cleaned_of_invisible_characters_and_cut():
@@ -795,28 +801,30 @@ def test_an_audit_count_past_its_bound_is_refused():
 
 
 def test_the_lineage_answers_the_entity_first_and_the_edges_between_those_kept():
-    """Direction and depth go to Atlas as parameters; the entity asked comes first."""
+    """Direction and depth go to Atlas as parameters; the entity asked comes first, then
+    the others nearest first (the process that feeds it, then its source)."""
     mcp, audit, fake, _ = atlas_tools()
     out = run(mcp, "get_lineage", guid=TABLE_GUID, direction="INPUT", depth=2)
     assert out["guid"] == TABLE_GUID and out["direction"] == "INPUT" and out["depth"] == 2
-    assert [e["guid"] for e in out["entities"]] == [TABLE_GUID, SOURCE_GUID, PROCESS_GUID]
+    assert [e["guid"] for e in out["entities"]] == [TABLE_GUID, PROCESS_GUID, SOURCE_GUID]
     assert out["edges"] == [
         {"from": SOURCE_GUID, "to": PROCESS_GUID},
         {"from": PROCESS_GUID, "to": TABLE_GUID},
     ]
     assert "truncated" not in out
     assert dict(fake.last().url.params) == {"direction": "INPUT", "depth": "2"}
-    assert audit.events[-1].entities == (TABLE_GUID, SOURCE_GUID, PROCESS_GUID)
+    assert audit.events[-1].entities == (TABLE_GUID, PROCESS_GUID, SOURCE_GUID)
     assert not audit.events[-1].truncated
 
 
 def test_the_lineage_is_bounded_and_keeps_only_the_edges_of_what_it_keeps():
-    """MCP_LINEAGE_MAX_ENTITIES: the others counted, the edges to them dropped, the answer
-    and the audit say it was cut by the limit."""
+    """MCP_LINEAGE_MAX_ENTITIES: the nearest kept, the others counted, the edges to them
+    dropped, the answer and the audit say it was cut by the limit."""
     mcp, audit, _, _ = atlas_tools(lineage_max_entities=2)
     out = run(mcp, "get_lineage", guid=TABLE_GUID)
-    assert [e["guid"] for e in out["entities"]] == [TABLE_GUID, SOURCE_GUID]
-    assert out["edges"] == [] and out["entities_cut"] == 1
+    assert [e["guid"] for e in out["entities"]] == [TABLE_GUID, PROCESS_GUID]
+    assert out["edges"] == [{"from": PROCESS_GUID, "to": TABLE_GUID}]
+    assert out["entities_cut"] == 1
     assert out["truncated"] is True and out["truncated_reason"] == "limit"
     assert audit.events[-1].truncated and audit.events[-1].truncated_reason == "limit"
 
@@ -975,6 +983,7 @@ def test_a_term_of_odd_shapes_answers_what_it_can_read():
         "related_terms": {"seeAlso": [{"guid": "t2"}]},
         "assigned_entities": [{"guid": "a"}],
         "assigned_entities_cut": 1,
+        "next_offset": 1,
         "cut": ["examples", "usage"],
     }
     doc = {"guid": "t", "additionalAttributes": "odd"}

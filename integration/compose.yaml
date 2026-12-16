@@ -47,7 +47,7 @@ x-door: &door
 services:
   certs:
     <<: *defaults
-    image: alpine/openssl:3.5.9
+    image: alpine/openssl:3.5.9@sha256:b5d60ce9b9a318fa4efda9b0cd2111fa1e536342072885e8e2ce37c40f653ed9
     entrypoint: ["/bin/sh", "/certs.sh"]
     volumes:
       - ./certs.sh:/certs.sh:ro
@@ -56,7 +56,7 @@ services:
 
   keycloak:
     <<: *defaults
-    image: quay.io/keycloak/keycloak:26.7.5
+    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
     command:
       - start-dev
       - --import-realm
@@ -93,7 +93,8 @@ services:
     # are raised (400 ms and 200 ms in the image) so that the notification hook does not fail
     # the start. The start script returns once the server is launched; the log keeps the
     # container running.
-    image: sburn/apache-atlas:2.3.0
+    # Pinned by digest: the tag can move.
+    image: sburn/apache-atlas:2.3.0@sha256:9192ed82f33072321590a0cd99be7d04e2afe74c35987dc109160a4f3bf00af7
     command:
       - bash
       - -c

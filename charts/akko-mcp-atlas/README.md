@@ -123,7 +123,7 @@ Every value is commented in [values.yaml](values.yaml); the main ones:
 | `atlas.clusters` | `ATLAS_CLUSTERS` (JSON) | `{}` |
 | `atlas.tableTypes` | `ATLAS_TABLE_TYPES` | `hive_table,iceberg_table` |
 | `atlas.timeoutSeconds`, `atlas.connectTimeoutSeconds` | `ATLAS_TIMEOUT_SECONDS`, `ATLAS_CONNECT_TIMEOUT_SECONDS` | 10, 2 |
-| `atlas.maxConcurrentRequests`, `atlas.maxResponseBytes` | `ATLAS_MAX_CONCURRENT_REQUESTS`, `ATLAS_MAX_RESPONSE_BYTES` | 16, 16 MiB |
+| `atlas.maxConcurrentRequests`, `atlas.maxResponseBytes` | `ATLAS_MAX_CONCURRENT_REQUESTS`, `ATLAS_MAX_RESPONSE_BYTES` | 16, 4 MiB |
 | `atlas.proxy` | `ATLAS_PROXY` | |
 | `atlas.tokenExchange.*` | `ATLAS_TOKEN_EXCHANGE_*` | |
 | `ca.configMap`, `ca.secret` | `ATLAS_CA_BUNDLE`, `ATLAS_TOKEN_EXCHANGE_VERIFY`, `SSL_CERT_FILE` | |
@@ -134,6 +134,26 @@ Every value is commented in [values.yaml](values.yaml); the main ones:
 | `serviceMonitor.enabled` | a Prometheus Operator ServiceMonitor for `/metrics` | `false` |
 | `networkPolicy.enabled` | ingress and egress limited to the peers named | `false` |
 | `autoscaling.enabled`, `podDisruptionBudget.enabled` | HPA, PDB | `false` |
+| `resources` | requests and limits | 100m / 256Mi, limits 1 CPU / 1Gi |
+
+## Memory
+
+A pod needs about 150 MiB, plus, at the peak, `atlas.maxConcurrentRequests` answers of
+`atlas.maxResponseBytes` held at once, each about 6 times its size once parsed: 16 x 4 MiB x 6 =
+384 MiB with the defaults, some 550 MiB in all. The default limit (1Gi) covers it; raise
+`resources.limits.memory` with either setting, and set `resources.requests.memory` near the peak
+in production ([ci/production-values.yaml](ci/production-values.yaml): 576Mi, two to six
+replicas, a disruption budget).
+
+## NetworkPolicy
+
+With `networkPolicy.enabled`, egress to Atlas goes to the peers of `networkPolicy.egress.atlas.to`
+on the ports of `atlas.urls` (of `atlas.proxy` when it is set): the port each address names, else
+443 for https and 80 for http. `https://knox.example.internal:8443/gateway/default/atlas` opens
+8443, `https://atlas.example.internal:21443` opens 21443. Set `networkPolicy.egress.atlas.ports`
+only when the pods behind the address listen on another port (a Service that maps 443 to 21443, list both:
+a NetworkPolicy matches the pod's port), or for a sidecar on a loopback address; the render
+fails if that list leaves out a port of the addresses.
 
 ## Clean stop
 

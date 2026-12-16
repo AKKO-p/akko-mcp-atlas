@@ -205,10 +205,10 @@ def test_a_knox_token_is_sent_as_a_bearer(tmp_path):
 
     async def inner():
         try:
-            await client.get(PATH)
+            await client.get(PATH, credentials=Credentials())
             first = fake.last().headers["authorization"]
             path.write_text("tok-2, rotated")
-            await client.get(PATH)
+            await client.get(PATH, credentials=Credentials())
             return first, fake.last().headers["authorization"]
         finally:
             await client.aclose()
@@ -304,10 +304,10 @@ def test_the_wait_is_bounded_by_the_calls_budget():
     async def inner():
         call, token = bind_call("t", budget_seconds=0.5)
         try:
-            await client.get(PATH)
+            await client.get(PATH, credentials=Credentials())
         finally:
             reset_call(token)
-        await client.get(PATH)
+        await client.get(PATH, credentials=Credentials())
         await client.aclose()
 
     asyncio.run(inner())
@@ -327,7 +327,7 @@ def test_a_call_past_its_deadline_sends_nothing():
         try:
             await asyncio.sleep(0.05)
             with pytest.raises(CallTimeout):
-                await client.get(PATH)
+                await client.get(PATH, credentials=Credentials())
         finally:
             reset_call(token)
             await client.aclose()
@@ -352,7 +352,9 @@ def test_requests_in_flight_are_bounded():
 
     async def inner():
         try:
-            return await asyncio.gather(*(client.get(PATH) for _ in range(6)))
+            return await asyncio.gather(
+                *(client.get(PATH, credentials=Credentials()) for _ in range(6))
+            )
         finally:
             await client.aclose()
 
@@ -436,7 +438,8 @@ def test_answers_map_to_errors_and_outcomes(caplog):
         "unavailable",
         "unavailable",
     ]
-    assert [r.getMessage() for r in caplog.records] == ["atlas unreachable"] * len(unavailable)
+    # Said once while the outage lasts, not for each call it fails.
+    assert [r.getMessage() for r in caplog.records] == ["atlas unreachable"]
 
 
 def test_observe_hears_the_duration():
@@ -463,14 +466,14 @@ def test_answered_at_follows_the_last_answer():
     async def inner():
         try:
             with pytest.raises(AtlasUnavailable):
-                await client.get("/down")
+                await client.get("/down", credentials=Credentials())
             with pytest.raises(AtlasNotFound):
-                await client.get("/nope")
+                await client.get("/nope", credentials=Credentials())
             with pytest.raises(PermissionError):
-                await client.get("/refused")
+                await client.get("/refused", credentials=Credentials())
             assert client.answered_at is None
             before = time.monotonic()
-            await client.get("/admin/version")
+            await client.get("/admin/version", credentials=Credentials())
             return before
         finally:
             await client.aclose()
@@ -511,7 +514,6 @@ def test_a_5xx_or_a_transport_error_tries_the_next_address():
     [
         httpx.ConnectError,
         httpx.ConnectTimeout,
-        httpx.ReadTimeout,
         httpx.WriteTimeout,
         httpx.PoolTimeout,
     ],
@@ -532,15 +534,17 @@ def test_a_silent_address_is_left_and_said_once(caplog, failure):
 
     async def inner():
         try:
-            await client.get(PATH)  # a fails, b answers
+            await client.get(PATH, credentials=Credentials())  # a fails, b answers
             client._first = 0  # as if b had failed since: a is tried first again
-            await client.get(PATH)  # a fails again: not said again
+            await client.get(PATH, credentials=Credentials())  # a fails again: not said again
             state["down"] = False
             client._first = 0
-            await client.get(PATH)  # a answers: said again on its next failure
+            await client.get(
+                PATH, credentials=Credentials()
+            )  # a answers: said again on its next failure
             state["down"] = True
             client._first = 0
-            await client.get(PATH)
+            await client.get(PATH, credentials=Credentials())
         finally:
             await client.aclose()
 
@@ -561,7 +565,7 @@ def test_a_silent_address_is_left_and_said_once(caplog, failure):
 
 
 def test_a_single_silent_address_is_unavailable(caplog):
-    """With one address, nothing to move to: unavailable, and said once."""
+    """With one address, nothing to move to: unavailable, and said once, the outage too."""
 
     def handler(request):
         raise httpx.ConnectError("refused", request=request)
@@ -573,7 +577,6 @@ def test_a_single_silent_address_is_unavailable(caplog):
     assert_clean(results[0])
     assert [r.getMessage() for r in caplog.records] == [
         "atlas address 1 of 1 in ATLAS_URL did not answer in time",
-        "atlas unreachable",
         "atlas unreachable",
     ]
     assert client._first == 0
@@ -856,3 +859,52 @@ def test_close_and_aclose_without_kerberos():
     client.close()
     asyncio.run(client.aclose())
     assert client._http.is_closed
+
+
+def test_a_request_sent_and_not_answered_in_time_is_not_sent_again(caplog):
+    """A read timeout: Atlas may still run the request (a costly DSL query, a deep lineage),
+    so it is not sent to another address; the call answers unavailable, and the next calls
+    start at the other address."""
+    hosts: list[str] = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        if request.url.host == "atlas-a.example":
+            raise httpx.ReadTimeout("slow", request=request)
+        return ok(request)
+
+    client = build(handler, ATLAS_URL=TWO)
+
+    async def inner():
+        try:
+            with pytest.raises(AtlasUnavailable, match="did not answer in time"):
+                await client.get(PATH, credentials=Credentials())
+            await client.get(PATH, credentials=Credentials())
+        finally:
+            await client.aclose()
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(inner())
+    assert hosts == ["atlas-a.example", "atlas-b.example"]
+
+
+def test_a_read_timeout_the_calls_budget_cut_is_the_calls_time_budget():
+    """When the call's budget, shorter than ATLAS_TIMEOUT_SECONDS, cut the wait, the call
+    ran out of its time: CallTimeout, as the agent is told."""
+
+    def handler(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    client = build(handler)
+
+    async def inner():
+        call, token = bind_call("get_entity", budget_seconds=5)
+        try:
+            with pytest.raises(CallTimeout):
+                await client.get(PATH, credentials=Credentials())
+            return call.expired
+        finally:
+            reset_call(token)
+            await client.aclose()
+
+    assert asyncio.run(inner())

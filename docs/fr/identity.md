@@ -125,8 +125,8 @@ ou celui de Ranger, le nomme), et qu'un `doAs` hors de la règle est refusé.
 
 La négociation est SPNEGO, avec `pyspnego` (l'extra `kerberos`, présent dans l'image de
 conteneur). Chaque négociation charge le keytab dans un cache à elle en mémoire et demande un
-ticket au KDC : comme aucun cookie de session n'est gardé, chaque requête qu'Atlas met au défi est
-négociée de nouveau. Les négociations tournent dans des threads, au plus
+ticket au KDC. Le jeton part avec la première requête, sans attendre le défi d'Atlas : chaque
+requête est envoyée une fois, et un `401` à un jeton est un refus. Les négociations tournent dans des threads, au plus
 `ATLAS_MAX_CONCURRENT_REQUESTS` à la fois. Un KDC qui ne répond pas est distingué d'un refus. En
 `http` simple vers un autre hôte, ce mode refuse de démarrer : n'importe qui sur le chemin
 pourrait changer le `doAs` d'une requête que le serveur a authentifiée.
@@ -154,7 +154,8 @@ ce que tout appelant de ce serveur peut lire. Le serveur journalise un avertisse
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
 ```
 
-Un mot de passe ou un jeton Knox est refusé en `http` simple vers un autre hôte ; Kerberos en
+Un mot de passe ou un jeton Knox est refusé en `http` simple vers un autre hôte, et en `http`
+simple vers tout hôte quand `ATLAS_PROXY` le porte ; Kerberos en
 `http` démarre avec un avertissement. La vérification des jetons reste active par défaut. Pour
 s'en passer, en local, réglez aussi `MCP_AUTH_ENABLED=false` et `MCP_AUTH_REQUIRED=false` ; les
 avertissements le disent alors.

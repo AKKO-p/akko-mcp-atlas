@@ -203,7 +203,7 @@ Common rules:
 - Docker and UBI 9 images: read-only root, a non-root user (uid 10001 in the Debian image, 1001 in UBI 9,
   compatible with OpenShift's arbitrary uid).
 - Helm chart, GitHub Actions CI, signed release (cosign, SBOM, provenance), Keycloak + Atlas
-  integration in CI.
+  integration run nightly (`watch.yml`).
 - Documentation in EN and FR at parity, checked by a test.
 
 ## 4. Second phase: writing

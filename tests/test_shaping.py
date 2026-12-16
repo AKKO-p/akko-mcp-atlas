@@ -193,7 +193,7 @@ def test_a_bounded_list_keeps_max_relations_and_counts_the_others():
 def test_an_entity_keeps_its_scalars_relations_metadata_and_cuts():
     """Named attributes at the top, a relation that is a list of references bounded, a
     scalar under its name once, business metadata and custom attributes cleaned, cut texts
-    named once each, sorted."""
+    named once each, sorted; the meanings relation (answered as terms) left out."""
     s = shaper(text_chars=3, max_relations=1)
     long_key = "k" * (NAME_CHARS + 1)
     entity = {
@@ -239,7 +239,6 @@ def test_an_entity_keeps_its_scalars_relations_metadata_and_cuts():
             "inputs": [{"guid": "a", "type": "x"}],
             "inputs_cut": 1,
             "db": {"guid": "d", "type": "db"},
-            "meanings": [{"guid": "m", "name": "M"}],
         },
         "classifications": [{"name": "A"}],
         "classifications_cut": 1,

@@ -8,7 +8,7 @@ import pytest
 from prometheus_client import CollectorRegistry
 from starlette.testclient import TestClient
 
-from akko_mcp_atlas.atlas.client import AtlasClient
+from akko_mcp_atlas.atlas.client import AtlasClient, Credentials
 from akko_mcp_atlas.atlas.errors import AtlasError
 from akko_mcp_atlas.health import build_health_app
 from akko_mcp_atlas.metrics import OTHER_TOOL, Metrics, outcome
@@ -25,7 +25,7 @@ def _ping(timeout):
 
 
 def _get(client, path):
-    return asyncio.run(client.get(path))
+    return asyncio.run(client.get(path, credentials=Credentials()))
 
 
 def test_render_exposes_metric_names():

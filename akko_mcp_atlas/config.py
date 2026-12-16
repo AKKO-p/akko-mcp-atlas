@@ -245,6 +245,9 @@ class Config:
     token_exchange_url: str = ""
     token_exchange_client_id: str = ""
     token_exchange_client_secret: str = ""
+    # The file the secret was read from (ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE): read again
+    # when it is rotated.
+    token_exchange_client_secret_file: str = ""
     token_exchange_audience: str = ""
     token_exchange_scope: str = ""
     token_exchange_verify: str = "true"
@@ -639,6 +642,9 @@ class Config:
             token_exchange_url=env.get("ATLAS_TOKEN_EXCHANGE_URL", ""),
             token_exchange_client_id=env.get("ATLAS_TOKEN_EXCHANGE_CLIENT_ID", ""),
             token_exchange_client_secret=secret("ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET"),
+            token_exchange_client_secret_file=env.get(
+                "ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE", ""
+            ).strip(),
             token_exchange_audience=env.get("ATLAS_TOKEN_EXCHANGE_AUDIENCE", ""),
             token_exchange_scope=env.get("ATLAS_TOKEN_EXCHANGE_SCOPE", ""),
             token_exchange_verify=env.get("ATLAS_TOKEN_EXCHANGE_VERIFY", "true"),

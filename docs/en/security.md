@@ -62,8 +62,10 @@ should still keep a human in the loop for anything that matters.
 - **No redirect outside `ATLAS_URL`.** A redirect is followed only to another address of
   `ATLAS_URL` (a passive Atlas pointing at the active one), three times at most. A redirect
   elsewhere (a Knox login page on another host) is a refusal.
-- **No environment.** `trust_env` is off: no proxy, `.netrc` or certificate from the environment;
-  `ATLAS_PROXY` and `ATLAS_CA_BUNDLE` say it explicitly. Certificate verification cannot be
+- **No environment.** `trust_env` is off for Atlas: no proxy, `.netrc` or certificate from the
+  environment; `ATLAS_PROXY` and `ATLAS_CA_BUNDLE` say it explicitly. The reads of the JWKS and
+  the token exchange do honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, so that a corporate
+  proxy reaches the identity provider: keep those variables out of the pod unless one is needed. Certificate verification cannot be
   turned off.
 - **CSRF header.** Every request carries `X-XSRF-HEADER`, which Atlas's CSRF filter asks of
   clients that are not browsers, and a `User-Agent` of `akko-mcp-atlas/<version>`.

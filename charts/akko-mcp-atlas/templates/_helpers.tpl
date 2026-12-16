@@ -146,6 +146,27 @@ to a loopback address (127.0.0.0/8, ::1) never leaves the pod.
 {{- end }}
 
 {{/*
+The TCP ports the server opens to Atlas, as a JSON list of integers: the port of each address of
+atlas.urls, or of atlas.proxy when it is set (the server then connects to the proxy only), with
+the scheme's port (443, 80) when the address names none. A loopback address (a sidecar) never
+leaves the pod and adds none.
+*/}}
+{{- define "mcp-atlas.atlasEgressPorts" -}}
+{{- $ports := list }}
+{{- $urls := ternary (list .Values.atlas.proxy) .Values.atlas.urls (not (empty .Values.atlas.proxy)) }}
+{{- range $urls }}
+{{- $u := urlParse . }}
+{{- $host := $u.hostname | lower }}
+{{- if not (or (eq $host "localhost") (regexMatch "^127\\.[0-9]+\\.[0-9]+\\.[0-9]+$" $host) (eq $host "::1")) }}
+{{- $port := regexFind "[0-9]+$" (regexFind ":[0-9]+$" $u.host) }}
+{{- if not $port }}{{- $port = ternary "443" "80" (eq $u.scheme "https") }}{{- end }}
+{{- $ports = append $ports (int $port) }}
+{{- end }}
+{{- end }}
+{{- toJson ($ports | uniq) }}
+{{- end }}
+
+{{/*
 The variables the chart manages, and the value that sets each: an extraEnv entry of one of them
 overrides the chart's value, out of reach of the render-time checks, and NOTES warns.
 */}}
