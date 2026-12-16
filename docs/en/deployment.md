@@ -65,7 +65,7 @@ Check that it is alive and can reach Atlas:
 
 ```bash
 curl -s localhost:3001/health   # {"status":"ok"}       never touches Atlas
-curl -s localhost:3001/ready    # {"status":"ready"}    GET /api/atlas/admin/status
+curl -s localhost:3001/ready    # {"status":"ready"}    GET /api/atlas/admin/status, then admin/version
 curl -s localhost:3001/metrics  # Prometheus exposition
 ```
 
