@@ -84,12 +84,28 @@ def size(obj: Any) -> int:
     return len(dumps(obj).encode("utf-8"))
 
 
+# The fields that name what an answer is about: never cut nor dropped to make it fit.
+_NAMING = frozenset(
+    {"guid", "type", "name", "qualified_name", "error", "kind", "truncated", "truncated_reason"}
+)
+# A text past this many characters is cut when an answer does not fit otherwise.
+_SHORT_TEXT = 200
+# Room kept for the counts an answer gains when it is cut.
+_ROOM = 64
+
+
 def bounded(answer: dict, limit: int, lists: tuple[str, ...]) -> dict:
-    """``answer`` whole when its JSON takes ``limit`` bytes or fewer; else a copy whose
-    lists named in ``lists`` (in that order) lose items from their end until it fits: each
-    counts what it lost in ``<name>_cut``, and ``truncated`` true with ``truncated_reason``
-    ``bytes`` say so. When the lists are empty and it still does not fit, its text values
-    longer than 200 characters are cut to 200, then it is answered as it is.
+    """``answer`` whole when its JSON takes ``limit`` bytes or fewer; else a copy cut down
+    until it fits, ``truncated`` true with ``truncated_reason`` ``bytes``:
+
+    1. the lists named in ``lists`` (in that order) lose items from their end, each counting
+       what it lost in ``<name>_cut``;
+    2. every text longer than 200 characters, at any depth, is cut to 200 (the naming fields,
+       a GUID or a qualified name, never are);
+    3. the entries of its mappings, then its other fields, are dropped largest first, each
+       counted in ``<field>_cut`` (one for a value, its items for a list);
+    4. an answer that still does not fit is a ``too_large`` error.
+
     The answer's own ``truncated`` keeps a cut made before (``limit``)."""
     total = size(answer)
     if total <= limit:
@@ -100,17 +116,76 @@ def bounded(answer: dict, limit: int, lists: tuple[str, ...]) -> dict:
         if not isinstance(items, list) or not items:
             continue
         kept = list(items)
-        while kept and total > limit - 64:  # room for the counts the answer gains
+        while kept and total > limit - _ROOM:
             total -= size(kept.pop()) + (1 if kept else 0)
         out[key] = kept
         out[f"{key}_cut"] = out.get(f"{key}_cut", 0) + len(items) - len(kept)
-        if total <= limit - 64:
+        if total <= limit - _ROOM:
             break
     out["truncated"], out["truncated_reason"] = True, "bytes"
-    if size(out) > limit:
-        out = {k: (v[:200] if isinstance(v, str) and len(v) > 200 else v) for k, v in out.items()}
     note(truncated=True, truncated_reason="bytes")
+    if size(out) > limit:
+        out = {k: v if k in _NAMING else _short_texts(v) for k, v in out.items()}
+    if size(out) > limit:
+        _shed(out, limit)
+    if size(out) > limit:
+        note(error="too_large")
+        return {
+            "error": "the answer does not fit MCP_MAX_RESULT_BYTES even cut down: ask for less "
+            "(a smaller limit, without relations, another tool)",
+            "kind": "too_large",
+        }
     return out
+
+
+def _short_texts(value: Any) -> Any:
+    """``value`` with every text longer than ``_SHORT_TEXT`` characters cut to it, at any
+    depth; the naming fields of a mapping are kept whole."""
+    if isinstance(value, str):
+        return value[:_SHORT_TEXT] if len(value) > _SHORT_TEXT else value
+    if isinstance(value, list):
+        return [_short_texts(v) for v in value]
+    if isinstance(value, dict):
+        return {k: v if k in _NAMING else _short_texts(v) for k, v in value.items()}
+    return value
+
+
+def _shed(out: dict, limit: int) -> None:
+    """Drop from ``out``, largest first, the entries of its mappings and then its other
+    fields until it fits ``limit``, counting each in ``<field>_cut``; again while what was
+    dropped was not enough and something is left to drop."""
+    while size(out) > limit and (_drop(out, limit, entries=True) or _drop(out, limit, False)):
+        pass
+
+
+def _drop(out: dict, limit: int, entries: bool) -> bool:
+    """One pass of `_shed`, largest first until ``out`` is estimated to fit: the entries of
+    its mappings and its other fields (``entries``), or any field, a mapping whole; whether
+    anything was dropped."""
+    excess = size(out) - limit + _ROOM
+    found: list[tuple[int, str, str]] = []
+    for key, value in out.items():
+        if key in _NAMING or key.endswith("_cut") or key == "cut":
+            continue
+        if entries and isinstance(value, dict):
+            found += [
+                (size({k: v}) - 1, key, k) for k, v in value.items() if not k.endswith("_cut")
+            ]
+        else:
+            found.append((size({key: value}) - 1, key, ""))  # its bytes and a comma
+    for cost, key, name in sorted(found, reverse=True):
+        if excess <= 0:
+            break
+        if name:
+            out[key] = {k: v for k, v in out[key].items() if k not in (name, f"{name}_cut")}
+            out[f"{key}_cut"] = out.get(f"{key}_cut", 0) + 1
+        else:
+            value = out.pop(key)
+            out[f"{key}_cut"] = out.get(f"{key}_cut", 0) + (
+                len(value) if isinstance(value, (list, dict)) else 1
+            )
+        excess -= cost
+    return bool(found)
 
 
 class _Call:

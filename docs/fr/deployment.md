@@ -32,7 +32,7 @@ sans jeton valide.
 
 ```bash
 export ATLAS_URL=https://knox.example.com:8443/gateway/default/atlas
-export ATLAS_CLUSTERS='{"hive": "cm", "iceberg": "cm"}'   # facultatif : catalogues Trino vers clusters Atlas
+export ATLAS_CLUSTERS='{"hive": "primary", "iceberg": "primary"}'   # facultatif : catalogues Trino vers clusters Atlas
 
 # Vérification des jetons : jetons émis pour ce serveur, vérifiés avec le JWKS du fournisseur
 export MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs
@@ -114,10 +114,10 @@ En HTTP, un hôte joint `http://<serveur>:3000/mcp` et envoie le jeton d'accès 
 [akko-mcp-trino](https://github.com/AKKO-p/akko-mcp-trino) lit les données ; ce serveur lit ce que
 le catalogue en dit. Les deux prennent les mêmes noms Trino : donnez à ce serveur l'association
 des catalogues Trino aux clusters Atlas, et `describe_catalog_table` lit `hive.finance.payments` comme
-`finance.payments@cm`, tandis que chaque entité de table qu'il répond porte ses `trino_names` :
+`finance.payments@primary`, tandis que chaque entité de table qu'il répond porte ses `trino_names` :
 
 ```bash
-export ATLAS_CLUSTERS='{"hive": "cm", "iceberg": "cm"}'
+export ATLAS_CLUSTERS='{"hive": "primary", "iceberg": "primary"}'
 export ATLAS_TABLE_TYPES=hive_table,iceberg_table
 ```
 

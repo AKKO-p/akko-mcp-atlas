@@ -55,7 +55,7 @@ atlas:
     url: https://idp.example.com/realms/data/protocol/openid-connect/token
     clientId: akko-mcp-atlas
     audience: atlas
-  clusters: {lakehouse: cm}       # describe_catalog_table resolves lakehouse.schema.table
+  clusters: {lakehouse: primary}       # describe_catalog_table resolves lakehouse.schema.table
 auth:
   jwksUrl: https://idp.example.com/realms/data/protocol/openid-connect/certs
   issuer: https://idp.example.com/realms/data

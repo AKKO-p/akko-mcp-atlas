@@ -32,7 +32,7 @@ valid token.
 
 ```bash
 export ATLAS_URL=https://knox.example.com:8443/gateway/default/atlas
-export ATLAS_CLUSTERS='{"hive": "cm", "iceberg": "cm"}'   # optional: Trino catalogs to Atlas clusters
+export ATLAS_CLUSTERS='{"hive": "primary", "iceberg": "primary"}'   # optional: Trino catalogs to Atlas clusters
 
 # Token verification: tokens issued for this server, checked against the IdP's JWKS
 export MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs
@@ -114,10 +114,10 @@ Over HTTP, a host reaches `http://<server>:3000/mcp` and sends the user's access
 [akko-mcp-trino](https://github.com/AKKO-p/akko-mcp-trino) reads the data; this server reads what
 the catalogue says about it. Both take the same Trino names: give this server the mapping from
 Trino catalogs to Atlas clusters, and `describe_catalog_table` reads `hive.finance.payments` as
-`finance.payments@cm`, while every table entity it answers carries its `trino_names`:
+`finance.payments@primary`, while every table entity it answers carries its `trino_names`:
 
 ```bash
-export ATLAS_CLUSTERS='{"hive": "cm", "iceberg": "cm"}'
+export ATLAS_CLUSTERS='{"hive": "primary", "iceberg": "primary"}'
 export ATLAS_TABLE_TYPES=hive_table,iceberg_table
 ```
 

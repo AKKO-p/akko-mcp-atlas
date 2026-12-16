@@ -179,7 +179,7 @@ atlas:
     krb5ConfigKey: krb5.conf
   # Trino catalogs and the Atlas cluster that holds their tables (ATLAS_CLUSTERS), so that
   # describe_catalog_table resolves a Trino name catalog.schema.table:
-  #   clusters: {lakehouse: cm, sales: primary}
+  #   clusters: {lakehouse: primary, sales: emea}
   clusters: {}
   # The entity types of a table describe_catalog_table looks a Trino name up under (ATLAS_TABLE_TYPES);
   # empty keeps hive_table, iceberg_table.

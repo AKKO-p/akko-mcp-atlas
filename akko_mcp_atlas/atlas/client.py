@@ -47,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import zlib
 from collections.abc import Callable, Generator, Mapping
@@ -75,6 +76,9 @@ USER_AGENT = f"akko-mcp-atlas/{__version__}"
 API = "/api/atlas"
 _MAX_REDIRECTS = 3
 _REFUSED = (401, 403)
+# Atlas's error codes, as ATLAS-404-00-005: anything else in an answer is not one, and
+# never reaches the audit or the agent.
+ATLAS_CODE = re.compile(r"ATLAS-\d{3}-\d{2}-[0-9A-Z]{3}")
 # The answers whose body is read: a 200 holds the document, the others an Atlas error code.
 _READ_BODY = frozenset({200, 400, 403, 404})
 ACCEPT_ENCODING = "gzip, deflate"
@@ -235,10 +239,10 @@ def _error_code(response: httpx.Response, body: bytearray) -> str:
         return ""
     try:
         doc = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return ""
     code = doc.get("errorCode") if isinstance(doc, dict) else None
-    return code if isinstance(code, str) and code.startswith("ATLAS-") else ""
+    return code if isinstance(code, str) and ATLAS_CODE.fullmatch(code) else ""
 
 
 def _is_json(response: httpx.Response) -> bool:
@@ -270,7 +274,8 @@ class AtlasClient:
         self._observe = observe
         # The addresses already said not to answer in time, until one answers again.
         self._said: set[int] = set()
-        # The monotonic time of the last answer below 500 of an address, for /ready.
+        # The monotonic time of the last 2xx answer of an address, for /ready: a refusal or a
+        # 4xx proves no more than an address that answers.
         self.answered_at: float | None = None
         self._slots: asyncio.Semaphore | None = None
         self._kerberos = (
@@ -381,7 +386,8 @@ class AtlasClient:
             self._said.discard(at)
             if response.status_code >= 500:
                 raise _Outage
-            self.answered_at = time.monotonic()
+            if response.is_success:  # a refusal proves no more than an address that answers
+                self.answered_at = time.monotonic()
             location = response.headers.get("location")
             # A redirect without a location is an answer like another: not followed.
             if not response.is_redirect or not location:
@@ -496,7 +502,7 @@ class AtlasClient:
             raise self._unavailable("atlas answered a page that is not JSON")
         try:
             return json.loads(body)
-        except ValueError:
+        except (ValueError, RecursionError):  # nested past what Python reads
             raise self._unavailable("atlas answered JSON that cannot be read") from None
 
     @staticmethod

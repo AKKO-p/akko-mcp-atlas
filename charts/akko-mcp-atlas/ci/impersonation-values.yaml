@@ -13,7 +13,7 @@ atlas:
     spn: HTTP@atlas.example.internal
     krb5ConfigMap: krb5-conf
   clusters:
-    lakehouse: cm
+    lakehouse: primary
     sales: primary
   tableTypes: [hive_table, iceberg_table]
 auth:

@@ -165,8 +165,8 @@ These endpoints exist over the HTTP transports only, on the health port (`MCP_HE
   in front of the `jwt` mode, a Kerberos challenge) is reachable, and taken as ready: the probe
   cannot do more without a caller. The probe runs in a thread of its own, one at a time, waited
   for `MCP_READY_TIMEOUT_SECONDS` (3) at most; a failure is kept `MCP_READY_CACHE_SECONDS` (5), a
-  success `MCP_READY_KEEP_SECONDS` (60), and a request Atlas answered for a tool since counts as a
-  success. When it fails, `/ready` returns `503` with `{"status": "error", "reason": "<code>"}`,
+  success `MCP_READY_KEEP_SECONDS` (60), and a request Atlas served (a 2xx, never a refusal) for a
+  tool since counts as a success. When it fails, `/ready` returns `503` with `{"status": "error", "reason": "<code>"}`,
   never what Atlas said:
 
   | Code | Meaning |
