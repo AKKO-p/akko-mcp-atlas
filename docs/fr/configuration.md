@@ -78,7 +78,7 @@ Un jeton échangé est gardé en mémoire, indexé par une empreinte du jeton de
 | `MCP_OIDC_ISSUER` | l'émetteur qu'un jeton doit porter (`iss`) | aucun (obligatoire quand l'authentification est active) |
 | `MCP_OIDC_AUDIENCE` | l'audience qu'un jeton doit porter : celle que le fournisseur d'identité donne aux jetons émis pour ce serveur (RFC 8707) ; jamais celle d'Atlas | aucun (celle-ci ou `MCP_RESOURCE_URL` est obligatoire quand l'authentification est active) |
 | `MCP_RESOURCE_URL` | l'URL canonique de ce serveur, comme `https://mcp.example.com/mcp`. Elle est acceptée comme audience, et nommée dans les métadonnées de ressource protégée que le serveur publie alors (RFC 9728) et dans le défi d'un `401` | aucun |
-| `MCP_JWT_LEEWAY_SECONDS` | tolérance sur `exp`, `nbf` et `iat` pour l'écart d'horloge entre l'émetteur et ce serveur | `30` |
+| `MCP_JWT_LEEWAY_SECONDS` | tolérance sur `exp`, `nbf` et `iat` pour l'écart d'horloge entre l'émetteur et ce serveur, de 0 à 300 | `30` |
 | `MCP_JWKS_TIMEOUT_SECONDS` | le plus de secondes qu'une lecture du JWKS peut prendre en tout, plus de 0 | `5` |
 | `MCP_JWKS_CACHE_SECONDS` | combien de temps les clés lues dans le JWKS sont gardées, au moins `MCP_JWKS_MIN_REFRESH_SECONDS` | `300` |
 | `MCP_JWKS_MIN_REFRESH_SECONDS` | l'intervalle le plus court entre deux lectures du JWKS, une lecture échouée comprise, 1 ou plus | `30` |

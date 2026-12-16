@@ -145,11 +145,18 @@ request runs as that account, whoever calls: Atlas, Ranger and Atlas's own entit
 tell callers apart, and every caller reads what the account may read. The caller is still named
 in this server's audit line (`subject`), next to the account Atlas saw (`atlas_user`). Give the
 account read-only rights, and only on what every caller of this server may read. The server logs
-a warning at start, `--check` prints it, and every host receives it in the `instructions` of the
-MCP initialization:
+a warning at start, and `--check` prints it:
 
 ```text
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
+```
+
+Every host receives it too, in the `instructions` of the MCP initialization, without the
+account's name. A host, and the model it feeds, need to know that one account reads for every
+caller, not which one:
+
+```text
+ATLAS_IDENTITY_MODE=service: every request reads Atlas as one service account, whoever calls; Atlas and Ranger cannot tell callers apart
 ```
 
 A password or a Knox token is refused over plain `http` to another host, and over plain
