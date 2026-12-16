@@ -228,7 +228,7 @@ auth:
   userClaim: ""
   # Signature algorithms a token may use (MCP_JWT_ALGORITHMS); empty keeps RS256.
   algorithms: []
-  # Clock drift tolerance (MCP_JWT_LEEWAY_SECONDS); null keeps 30.
+  # Clock drift tolerance (MCP_JWT_LEEWAY_SECONDS), 0 to 300; null keeps 30.
   leewaySeconds: null
   # Host header filter (MCP_ALLOWED_HOSTS), `host` or `host:port` entries; empty is off. Behind
   # an Ingress or a Route, list its host and the Service's name for callers in the cluster

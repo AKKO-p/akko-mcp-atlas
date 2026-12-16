@@ -69,7 +69,10 @@ lit doit garder un humain dans la boucle pour tout ce qui compte.
   `doAs`.
 - **Aucune redirection hors d'`ATLAS_URL`.** Une redirection n'est suivie que vers une autre
   adresse d'`ATLAS_URL` (un Atlas passif qui désigne l'actif), trois fois au plus. Une
-  redirection ailleurs (une page de connexion Knox sur un autre hôte) est un refus.
+  redirection ailleurs (une page de connexion Knox sur un autre hôte) est un refus, tout comme une
+  redirection dont le chemin, décodé une ou deux fois, contient un segment `.` ou `..`
+  (`%2e%2e`) : derrière Knox, un serveur qui le décode servirait un chemin hors de la topologie
+  alors que le chemin encodé semble rester sous `ATLAS_URL`.
 - **Aucun environnement.** `trust_env` est désactivé pour Atlas : aucun proxy, `.netrc` ni
   certificat venu de l'environnement ; `ATLAS_PROXY` et `ATLAS_CA_BUNDLE` le disent
   explicitement. Les lectures du JWKS et l'échange de jetons suivent `HTTP_PROXY`, `HTTPS_PROXY`
