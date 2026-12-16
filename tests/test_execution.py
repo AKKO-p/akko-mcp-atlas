@@ -19,6 +19,7 @@ from akko_mcp_atlas.auth import Principal
 from akko_mcp_atlas.cancellation import Cancellation
 from akko_mcp_atlas.config import (
     DEFAULT_MAX_CONCURRENT_CALLS,
+    DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER,
     DEFAULT_RATE_LIMIT_CALLER_BURST,
     DEFAULT_RATE_LIMIT_CALLER_PER_MINUTE,
     DEFAULT_RATE_LIMIT_CLIENT_PER_MINUTE,
@@ -808,7 +809,7 @@ def test_the_execution_settings_and_their_defaults(monkeypatch):
         DEFAULT_RATE_LIMIT_CALLER_BURST,
     )
     assert cfg.rate_limit_client_per_minute == DEFAULT_RATE_LIMIT_CLIENT_PER_MINUTE == 0
-    assert cfg.max_concurrent_calls_per_caller == 0
+    assert cfg.max_concurrent_calls_per_caller == DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER == 4
     monkeypatch.setenv("MCP_MAX_CONCURRENT_CALLS", "8")
     monkeypatch.setenv("MCP_MAX_CONCURRENT_CALLS_PER_CALLER", "2")
     monkeypatch.setenv("MCP_READY_TIMEOUT_SECONDS", "1.5")
