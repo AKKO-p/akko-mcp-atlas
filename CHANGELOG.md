@@ -73,6 +73,13 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - A redirect whose location has its own query keeps the caller's `doAs`.
 - The labels, header classifications and lists of a type definition are bounded.
 
+### Security
+
+- The UBI 9 image is built on `ubi9/python-312-minimal:9.9-1797407934` (build stage
+  `ubi9/python-312:1-1797267368`), which brings `glibc-2.34-290.el9_9.3` and
+  `expat-2.5.0-9.el9_9.11`; the build checks both versions with `rpm -q`. Grype
+  (`--only-fixed --fail-on high`) finds nothing to fix in either image.
+
 ## [0.1.0] - 2026-12-16
 
 The first release: a read-only MCP server for Apache Atlas.
