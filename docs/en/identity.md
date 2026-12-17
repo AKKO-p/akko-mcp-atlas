@@ -152,6 +152,22 @@ MCP initialization:
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
 ```
 
+In this mode, leave out `search_dsl` and `get_entity_audit` unless every caller needs them:
+
+```bash
+export MCP_EXCLUDE_TOOLS=search_dsl,get_entity_audit
+```
+
+- **`search_dsl`.** A broad DSL query can keep Atlas's graph busy, and in this mode Atlas and
+  Ranger see only the account. A costly query, or a burst of them, cannot be tied to a caller on
+  Atlas's side, nor limited there for one caller.
+- **`get_entity_audit`.** The audit of an entity names the people who changed it, and when.
+  In this mode every caller reads it for every entity the account may read, whatever Ranger
+  grants the caller.
+
+`search_entities` answers the same needs as `search_dsl` for an agent: a name, a type, a
+classification or a term.
+
 A password or a Knox token is refused over plain `http` to another host, and over plain
 `http` to any host when `ATLAS_PROXY` carries it; Kerberos over `http` starts with a warning. Token verification stays on by default. To run without it, locally, also
 set `MCP_AUTH_ENABLED=false` and `MCP_AUTH_REQUIRED=false`; the warnings then say so.
