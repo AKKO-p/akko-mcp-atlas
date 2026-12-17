@@ -1,7 +1,8 @@
 """Audit: one line per tool call, keyed by the request id, never the token.
 
-The edge (a gateway, an ingress) assigns `X-Request-Id`; when it does not, the
-middleware generates one and echoes it. Every tool call then leaves one line:
+The edge (a gateway, an ingress listed in ``MCP_TRUSTED_PROXIES``) assigns `X-Request-Id`;
+when it does not, or when the peer is no trusted proxy, the middleware generates one and echoes
+it. Every tool call then leaves one line:
 the request id, the tool, the user subject, the outcome and the duration. The
 bearer has no field to live in, and neither has the text of a search or of a DSL
 query: a leaked audit log must not become a leaked credential or a leaked question.

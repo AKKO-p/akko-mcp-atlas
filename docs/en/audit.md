@@ -63,7 +63,7 @@ it on one):
 | Field | Meaning |
 |---|---|
 | `ts`, `event` | when the line was written (the end of the call, UTC, ISO 8601 with milliseconds), and `tool_call` |
-| `request_id` | the `X-Request-Id` sent by the proxy or gateway in front of the server, when it is a plain identifier (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters), or one the server generated; every response of the MCP endpoint echoes it, and every request the call sends to Atlas carries it as `X-Request-Id`. A call over stdio gets its own |
+| `request_id` | the `X-Request-Id` sent by the proxy or gateway in front of the server, when that peer is listed in `MCP_TRUSTED_PROXIES` and the id is a plain identifier (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters), or one the server generated (a client that is no trusted proxy never chooses it); every response of the MCP endpoint echoes it, and every request the call sends to Atlas carries it as `X-Request-Id`. A call over stdio gets its own |
 | `tool` | the tool called |
 | `subject` | the verified caller, from `MCP_JWT_USER_CLAIM`; empty when no token was verified |
 | `client_id` | the application the token was issued to, the first of `MCP_JWT_CLIENT_CLAIMS` the token carries; verified with the token, empty without one |

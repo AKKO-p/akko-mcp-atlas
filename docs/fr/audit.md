@@ -64,7 +64,7 @@ serveur l'écrit sur une seule) :
 | Champ | Sens |
 |---|---|
 | `ts`, `event` | quand la ligne a été écrite (la fin de l'appel, UTC, ISO 8601 à la milliseconde), et `tool_call` |
-| `request_id` | le `X-Request-Id` envoyé par le proxy ou la passerelle devant le serveur, quand c'est un identifiant simple (lettres, chiffres, `.`, `_`, `:`, `-`, 128 caractères au plus), ou un que le serveur a généré ; chaque réponse du point MCP le renvoie, et chaque requête que l'appel envoie à Atlas le porte en `X-Request-Id`. Un appel en stdio reçoit le sien |
+| `request_id` | le `X-Request-Id` envoyé par le proxy ou la passerelle devant le serveur, quand ce pair figure dans `MCP_TRUSTED_PROXIES` et que l'identifiant est simple (lettres, chiffres, `.`, `_`, `:`, `-`, 128 caractères au plus), ou un que le serveur a généré (un client qui n'est pas un proxy de confiance ne le choisit jamais) ; chaque réponse du point MCP le renvoie, et chaque requête que l'appel envoie à Atlas le porte en `X-Request-Id`. Un appel en stdio reçoit le sien |
 | `tool` | l'outil appelé |
 | `subject` | l'appelant vérifié, d'après `MCP_JWT_USER_CLAIM` ; vide quand aucun jeton n'a été vérifié |
 | `client_id` | l'application à laquelle le jeton a été émis, la première des `MCP_JWT_CLIENT_CLAIMS` que porte le jeton ; vérifié avec le jeton, vide sans lui |

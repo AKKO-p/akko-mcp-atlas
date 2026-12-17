@@ -239,7 +239,7 @@ sequenceDiagram
     participant A as Atlas (via Knox)
 
     H->>G: POST /mcp  Authorization, X-Request-Id
-    G->>G: request id: kept or generated
+    G->>G: request id: the trusted proxy's, or generated
     G->>G: verify JWT (JWKS, iss, aud = this server, exp) → Principal(subject)
     alt no valid token (none, forged, expired, issued for Atlas)
         G-->>H: 401  X-Reason: unauthenticated, what to send
