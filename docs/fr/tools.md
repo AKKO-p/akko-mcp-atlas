@@ -403,7 +403,7 @@ pile d'appels. Le `kind` dit ce qu'un agent peut faire :
 | `too_large` | Atlas a répondu plus d'`ATLAS_MAX_RESPONSE_BYTES` pour une requête, ou la réponse ne tient pas dans `MCP_MAX_RESULT_BYTES` même réduite | restreindre la demande |
 | `time_budget` | l'appel a épuisé `MCP_CALL_TIMEOUT_SECONDS` | restreindre, ou réessayer |
 | `unavailable` | aucune adresse d'`ATLAS_URL` n'a répondu, un 5xx, une page qui n'est pas du JSON | réessayer plus tard |
-| `busy` | le serveur, ou cet appelant, exécute déjà autant d'appels qu'il le peut (avec `hint`) | réessayer plus tard |
+| `busy` | le serveur, ou cet appelant, exécute déjà autant d'appels qu'il le peut (avec `hint` et `retry_after_seconds`, 2 s fixes) | attendre ce délai, avec un aléa, plus longtemps au deuxième refus |
 | `rate_limited` | l'appelant ou son application a dépassé son débit (avec `hint` et `retry_after_seconds`) | attendre ce délai |
 | `audit_unavailable` | `MCP_AUDIT_REQUIRED=true` et l'audit ne peut pas être écrit | réessayer plus tard |
 | `other` | tout le reste ; le message ne nomme que le type de l'échec | le signaler avec l'id de requête |

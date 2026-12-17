@@ -257,15 +257,20 @@ limits:
   auditEventsMax: null           # MCP_AUDIT_EVENTS_MAX (100)
   textChars: null                # MCP_TEXT_CHARS (2000), one description or definition
   maxResultBytes: null           # MCP_MAX_RESULT_BYTES (262144), one answer's JSON
+  # The call limits below are each per pod: with N replicas a caller may reach N times them. A
+  # quota for the whole service belongs to the gateway, keyed on the verified subject (README,
+  # "Call limits").
   # Tool calls one pod runs at once (MCP_MAX_CONCURRENT_CALLS, 32); past them a call is refused
-  # `busy` at once, never queued.
+  # `busy` at once, never queued, with retry_after_seconds 2. Keep it near twice
+  # atlas.maxConcurrentRequests.
   maxConcurrentCalls: null
   # How many of them one caller may run at once (MCP_MAX_CONCURRENT_CALLS_PER_CALLER, 4; 0: no
-  # limit of its own).
+  # limit of its own); past it, that caller is refused `busy` (audit: caller_busy).
+  # 32 / 4: at least 8 callers at once on each pod.
   maxConcurrentCallsPerCaller: null
   # Rate limits of tool calls, per pod (MCP_RATE_LIMIT_*): calls a minute (0 turns one off) and
   # calls at once before the rate applies, for each verified caller (600 and 60) and for each
-  # client application (off; 600).
+  # client application (off; 600). Past them: `rate_limited`, with retry_after_seconds.
   rateLimitCallerPerMinute: null
   rateLimitCallerBurst: null
   rateLimitClientPerMinute: null
