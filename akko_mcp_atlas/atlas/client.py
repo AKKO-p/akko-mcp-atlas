@@ -65,7 +65,7 @@ from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
 from http.cookiejar import Cookie, CookieJar
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -260,6 +260,15 @@ def _error_code(response: httpx.Response, body: bytearray) -> str:
     return code if isinstance(code, str) and ATLAS_CODE.fullmatch(code) else ""
 
 
+def _climbs(url: httpx.URL) -> bool:
+    """Whether the path of ``url``, decoded once or twice, has a ``.`` or ``..`` segment:
+    ``join`` resolves the plain ones, never ``%2e%2e``, which the server may decode."""
+    path = url.path  # decoded once by httpx
+    return any(
+        segment in (".", "..") for text in (path, unquote(path)) for segment in text.split("/")
+    )
+
+
 def _is_json(response: httpx.Response) -> bool:
     kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
     return kind == "application/json" or kind.endswith("+json")
@@ -432,6 +441,10 @@ class AtlasClient:
             if not response.is_redirect or not location:
                 return response, body
             target = response.url.join(location)
+            if _climbs(target):
+                # A "." or ".." the server decodes would leave the address's path behind
+                # Knox: it is never followed, whatever it seems to stay under.
+                raise AtlasRefused("atlas redirected to a path with a dot segment")
             if not self._ours(target):
                 raise AtlasRefused("atlas redirected outside ATLAS_URL (a login page?)")
             # The redirect's location carries its own query; ours goes with it only when the
