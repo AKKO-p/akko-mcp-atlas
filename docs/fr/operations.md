@@ -22,8 +22,8 @@ ses défis l'emportent sur ceux du cœur. Toutes les raisons qu'écrit l'audit s
 [Audit](audit.md#une-requête-refusée).
 
 Un appel d'outil que refusent les limites du serveur reçoit sa réponse dans MCP, comme une erreur
-d'outil (`isError: true`) dont le texte est `{"error", "kind", "hint"}` : `busy`, ou
-`rate_limited` avec `retry_after_seconds`.
+d'outil (`isError: true`) dont le texte est `{"error", "kind", "hint", "retry_after_seconds"}` :
+`busy` (2 s, une pause fixe) ou `rate_limited` (le délai avant qu'un appel de plus passe).
 
 ## Avertissements
 

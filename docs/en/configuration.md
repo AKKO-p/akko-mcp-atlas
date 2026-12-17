@@ -125,8 +125,11 @@ MCP hosts list them.
 
 Every tool call runs through the same gate: the rate limits first, then a slot among the calls
 at once, then the call's budget. A call the gate refuses runs nothing: the agent receives an
-MCP tool error (`isError: true`) whose text is `{"error", "kind", "hint"}`, `kind` being `busy`
-or `rate_limited` (with `retry_after_seconds`), and the audit writes a `refused` line. The
+MCP tool error (`isError: true`) whose text is `{"error", "kind", "hint", "retry_after_seconds"}`,
+`kind` being `busy` or `rate_limited`, and the audit writes a `refused` line.
+`retry_after_seconds` is the time until one more call passes for `rate_limited`, and a short
+fixed pause, 2 s, for `busy` (a slot frees when a call in flight ends, which no one knows in
+advance): an agent waits at least that long, adds jitter, and waits longer on a second refusal. The
 limits are kept in the memory of each process: read [Security](security.md#rate-limits) for what
 that means with several replicas.
 
