@@ -13,6 +13,7 @@ import logging
 import platform
 import ssl
 
+import certifi
 import pytest
 from mcp.server.mcpserver import MCPServer
 
@@ -57,6 +58,43 @@ def test_a_secret_is_set_or_unset_in_the_canonical_form_never_its_value():
     empty = lifecycle.canonical(core_config())
     assert {name: empty[name] for name in SECRETS} == dict.fromkeys(SECRETS, "unset")
     assert not any(value in json.dumps(form, default=str) for value in SECRETS.values())
+
+
+def test_the_digest_covers_the_atlas_connection_never_its_secret(tmp_path):
+    """Another Atlas, another cluster map or another CA: another digest. Another password,
+    or another password in the proxy's address: the same."""
+    config = core_config()
+    base = lifecycle.config_digest(config, settings())
+    assert base != lifecycle.config_digest(config)
+    ca1, ca2 = tmp_path / "ca1.pem", tmp_path / "ca2.pem"
+    pem = open(certifi.where(), encoding="ascii").read()
+    ca1.write_text(pem, encoding="ascii")
+    ca2.write_text(pem + "\n", encoding="ascii")
+    changed = [
+        settings(ATLAS_URL="https://atlas-b.example:31443"),
+        settings(ATLAS_CLUSTERS='{"hive": "other"}'),
+        settings(ATLAS_CA_BUNDLE=str(ca1)),
+        settings(ATLAS_TABLE_TYPES="hive_table"),
+        settings(ATLAS_PROXY="http://proxy.example:3128"),
+    ]
+    digests = {lifecycle.config_digest(config, s) for s in changed}
+    assert len(digests) == len(changed) and base not in digests
+    assert lifecycle.config_digest(config, settings(ATLAS_CA_BUNDLE=str(ca1))) != (
+        lifecycle.config_digest(config, settings(ATLAS_CA_BUNDLE=str(ca2)))
+    )
+    assert lifecycle.config_digest(config, settings(ATLAS_PASSWORD="other")) == base
+    proxied = [
+        settings(ATLAS_PROXY=f"http://u:{secret}@proxy.example:3128") for secret in ("a", "b")
+    ]
+    assert len({lifecycle.config_digest(config, s) for s in proxied}) == 1
+    form = json.dumps(lifecycle.atlas_canonical(settings(ATLAS_PROXY="http://u:a@p.example:1")))
+    assert '"pw"' not in form and "u:a" not in form and '"secret": "set"' in form
+
+
+def test_the_start_line_digests_the_atlas_connection_it_is_given():
+    config = core_config()
+    fields = lifecycle.start_fields(config, [], lifecycle.atlas_fields(settings()), settings())
+    assert fields["config_sha256"] == lifecycle.config_digest(config, settings())
 
 
 def test_every_setting_of_the_core_is_in_the_canonical_form_sorted():

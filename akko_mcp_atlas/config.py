@@ -157,7 +157,10 @@ DEFAULT_REQUEST_BODY_SECONDS = 30.0
 # The tool calls one process runs at once; past them a call is refused ``busy`` at once.
 DEFAULT_MAX_CONCURRENT_CALLS = 32
 MAX_MAX_CONCURRENT_CALLS = 1024
-DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER = 0
+# One caller (an agent that fans out its calls) cannot take every slot of a pod: 4 at once.
+DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER = 4
+# The most clock drift a token's times are forgiven: more keeps an expired token good.
+MAX_JWT_LEEWAY_SECONDS = 300
 # The readiness probe: how long it waits for Atlas, and how long its answer is kept.
 DEFAULT_READY_TIMEOUT_SECONDS = 3.0
 DEFAULT_READY_CACHE_SECONDS = 5.0
@@ -445,6 +448,12 @@ class Config:
             found.append(
                 "ATLAS_TOKEN_EXCHANGE_TIMEOUT_SECONDS: a token exchange needs more than 0 seconds"
             )
+        if not 0 <= self.jwt_leeway_seconds <= MAX_JWT_LEEWAY_SECONDS:
+            found.append(
+                f"MCP_JWT_LEEWAY_SECONDS={self.jwt_leeway_seconds}: from 0 to "
+                f"{MAX_JWT_LEEWAY_SECONDS} seconds; past that, an expired token stays good for "
+                "minutes"
+            )
         if not self.jwks_timeout_seconds > 0:
             found.append(
                 f"MCP_JWKS_TIMEOUT_SECONDS={self.jwks_timeout_seconds:g}: "
@@ -526,14 +535,17 @@ class Config:
                 )
         return found
 
-    def warnings(self) -> list[str]:
+    def warnings(self, *, for_hosts: bool = False) -> list[str]:
         """What this configuration leaves open, said at start, in ``--check`` and to every
-        MCP host in the initialization's instructions; empty for the default modes."""
+        MCP host in the initialization's instructions; empty for the default modes. With
+        ``for_hosts``, the account of the ``service`` mode is not named: an MCP host, and the
+        model it feeds, need to know that one account reads for everyone, not which."""
         found = []
         if self.identity_mode == SERVICE:
+            account = "one service account" if for_hosts else f"the account {self.atlas_user!r}"
             found.append(
-                f"ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account "
-                f"{self.atlas_user!r}, whoever calls; Atlas and Ranger cannot tell callers apart"
+                f"ATLAS_IDENTITY_MODE=service: every request reads Atlas as {account}, "
+                "whoever calls; Atlas and Ranger cannot tell callers apart"
             )
         if not self.auth_enabled:
             found.append(
