@@ -8,6 +8,8 @@ import asyncio
 import functools
 import inspect
 
+from mcp.types import CallToolResult
+
 from akko_mcp_atlas.atlas.client import AtlasClient
 from akko_mcp_atlas.atlas.identity import CallIdentity
 from akko_mcp_atlas.atlas.settings import read_settings
@@ -15,7 +17,7 @@ from akko_mcp_atlas.audit import InMemoryAudit, reset_current_request_id, set_cu
 from akko_mcp_atlas.auth import Principal
 from akko_mcp_atlas.config import Config
 from akko_mcp_atlas.identity import reset_current_principal, set_current_principal
-from akko_mcp_atlas.tooling import Registrar
+from akko_mcp_atlas.tooling import Registrar, _error_of
 from akko_mcp_atlas.tools import AtlasTools, register_tools
 from tests.atlas_double import FakeAtlas
 
@@ -29,16 +31,36 @@ SERVICE_ENV = {
 }
 
 
+class ErrorText(str):
+    """The text of an MCP tool error (``isError: true``) a tool answered: the JSON the agent
+    reads, and ``is_error``."""
+
+    is_error = True
+
+
+def answered(out):
+    """What the agent reads of a tool's answer ``out``: the text of an MCP tool error, as an
+    `ErrorText`, else the answer itself. An ``{"error": …}`` answered without ``isError``
+    fails the test: every error of a tool is an MCP tool error."""
+    if isinstance(out, CallToolResult) and out.is_error:
+        assert out.structured_content is None, "an error is text only"
+        (block,) = out.content
+        return ErrorText(block.text)
+    assert _error_of(out) is None, f"an error answered without isError: {out!r}"
+    return out
+
+
 def called(fn):
     """A registered tool, a coroutine function, as a function a test calls: each call
     awaited in an event loop of its own, as the SDK awaits it, in a copy of the test's
-    context (its caller, its request id). Anything else is returned as it is."""
+    context (its caller, its request id), and its answer as the agent reads it (`answered`).
+    Anything else is returned as it is."""
     if not inspect.iscoroutinefunction(fn):
         return fn
 
     @functools.wraps(fn)
     def call(*args, **kwargs):
-        return asyncio.run(fn(*args, **kwargs))
+        return answered(asyncio.run(fn(*args, **kwargs)))
 
     call.awaitable = fn
     return call
