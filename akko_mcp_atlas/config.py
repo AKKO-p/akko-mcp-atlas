@@ -157,7 +157,8 @@ DEFAULT_REQUEST_BODY_SECONDS = 30.0
 # The tool calls one process runs at once; past them a call is refused ``busy`` at once.
 DEFAULT_MAX_CONCURRENT_CALLS = 32
 MAX_MAX_CONCURRENT_CALLS = 1024
-DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER = 0
+# One caller (an agent that fans out its calls) cannot take every slot of a pod: 4 at once.
+DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER = 4
 # The readiness probe: how long it waits for Atlas, and how long its answer is kept.
 DEFAULT_READY_TIMEOUT_SECONDS = 3.0
 DEFAULT_READY_CACHE_SECONDS = 5.0
