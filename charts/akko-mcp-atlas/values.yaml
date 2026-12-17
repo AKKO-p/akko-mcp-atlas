@@ -142,10 +142,9 @@ server:
   statelessHttp: true
 
 atlas:
-  # The addresses of Atlas (ATLAS_URL), such as https://atlas.example.internal:21443 (31443 on
-  # Cloudera CDP), or a Knox topology for API clients, such as
-  # https://knox.example.internal:8443/gateway/cdp-proxy-api/atlas; never a topology with single
-  # sign-on (cdp-proxy), which answers with a login page. Required.
+  # The addresses of Atlas (ATLAS_URL), such as https://atlas.example.internal:21443, or a Knox
+  # topology for API clients, such as https://knox.example.internal:8443/gateway/<api>/atlas;
+  # never a topology with single sign-on, which answers with a login page. Required.
   # Several addresses are a high-availability pair: /ready and each request go to the active
   # one. https is required by every mode but `service` with Kerberos; http to localhost (a
   # sidecar in extraContainers) never leaves the pod and counts as https.
