@@ -13,7 +13,8 @@ holds, an address or a stack trace. The kind is what an agent can act on:
 * ``time_budget``: the call ran out of its time budget;
 * ``busy`` when the server or a caller already runs as many calls as it may, and
   ``rate_limited`` when the caller or its application made more calls than the server's
-  rate allows (``retry_after_seconds`` says when one more passes): try again later;
+  rate allows: try again after ``retry_after_seconds``, which both carry (the time until one
+  more call passes for a rate limit, a short fixed pause for ``busy``);
 * ``audit_unavailable`` when ``MCP_AUDIT_REQUIRED=true`` and the audit cannot be written;
 * ``unavailable``: Atlas could not answer (no address answered, a 5xx, a page that is no
   JSON), which says nothing of what was asked;
