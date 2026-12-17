@@ -147,10 +147,95 @@ Un appel refusé n'envoie rien à Atlas, écrit une ligne d'audit `refused` de r
 
 Les seaux vivent dans la mémoire de chaque processus : avec N répliques derrière un répartiteur
 de charge, un appelant peut atteindre N fois le débit, et un pod redémarré repart seaux pleins.
-C'est assez contre un agent emballé, pas pour un quota du service entier : placez cette limite
-dans la passerelle devant le serveur, sur le même sujet. La borne des appels simultanés de chaque
-réplique (`MCP_MAX_CONCURRENT_CALLS`, refus `busy` au-delà) et celle des requêtes vers Atlas
-(`ATLAS_MAX_CONCURRENT_REQUESTS`) protègent Atlas.
+Il en va de même de `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` : un appelant peut exécuter autant
+d'appels sur chaque réplique. Le serveur garde ces limites dans le processus à dessein, sans
+stockage partagé : elles tiennent quand tout le reste tombe, ne coûtent aucun aller-retour réseau
+et arrêtent un agent emballé. Un quota du service entier relève de la passerelle devant le
+serveur. La borne des appels simultanés de chaque réplique (`MCP_MAX_CONCURRENT_CALLS`, refus
+`busy` au-delà) et celle des requêtes vers Atlas (`ATLAS_MAX_CONCURRENT_REQUESTS`) protègent
+Atlas.
+
+### Une limite pour le service entier, dans la passerelle
+
+Placez la limite globale par identité dans la passerelle (limitation globale d'Envoy ou d'Istio,
+Kong, APISIX), sur le sujet **vérifié** du jeton, la revendication que le serveur lit comme
+appelant (`MCP_JWT_USER_CLAIM`, `sub` par défaut). La passerelle vérifie elle-même le jeton ; un
+en-tête qu'écrit le client n'est jamais une clé. Gardez les limites du serveur comme dernière
+ligne de défense, égales ou supérieures à celles de la passerelle : elles ne jouent que quand un
+client contourne la passerelle ou quand le service de limitation de la passerelle est en panne.
+
+Deux différences avec la limite du serveur : la passerelle compte des requêtes HTTP, pas des
+appels d'outils (`initialize`, `tools/list` et les notifications sont aussi des requêtes), et un `429` HTTP de la passerelle n'est pas une erreur d'outil MCP : un
+agent y voit un échec de transport, sans `retry_after_seconds`. La borne d'appels simultanés par
+appelant n'a pas d'équivalent dans la passerelle de cet exemple ; elle reste par pod.
+
+Un exemple pour Envoy, écrit pour Envoy 1.40, avec le service
+[envoyproxy/ratelimit](https://github.com/envoyproxy/ratelimit) comme stockage partagé. Le filtre
+`jwt_authn` vérifie le jeton et copie sa revendication `sub` dans un en-tête ; Envoy retire
+d'abord un en-tête de ce nom envoyé par le client. La route envoie cet en-tête comme descripteur
+`subject`, et le service de limitation donne à chaque sujet distinct son propre seau.
+
+```yaml
+# Envoy 1.40 : les filtres HTTP de l'écouteur devant le serveur.
+http_filters:
+- name: envoy.filters.http.jwt_authn
+  typed_config:
+    "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+    providers:
+      idp:
+        issuer: https://idp.example.com/realms/data            # MCP_OIDC_ISSUER
+        audiences: [akko-mcp-atlas]                              # MCP_OIDC_AUDIENCE
+        forward: true                    # le serveur vérifie le jeton à nouveau
+        remote_jwks:
+          http_uri:
+            uri: https://idp.example.com/realms/data/protocol/openid-connect/certs
+            cluster: idp
+            timeout: 2s
+          cache_duration: 300s
+        claim_to_headers:
+        - header_name: x-mcp-subject
+          claim_name: sub                # la revendication de MCP_JWT_USER_CLAIM
+    rules:
+    - match: {prefix: /mcp}
+      requires: {provider_name: idp}
+- name: envoy.filters.http.ratelimit
+  typed_config:
+    "@type": type.googleapis.com/envoy.extensions.filters.http.ratelimit.v3.RateLimit
+    domain: mcp-atlas
+    timeout: 0.1s
+    failure_mode_deny: false             # service de limitation en panne : les limites des pods tiennent
+    rate_limit_service:
+      transport_api_version: V3
+      grpc_service:
+        envoy_grpc: {cluster_name: ratelimit}
+- name: envoy.filters.http.router
+  typed_config:
+    "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+# La route vers le serveur.
+routes:
+- match: {prefix: /mcp}
+  route:
+    cluster: mcp-atlas
+    rate_limits:
+    - actions:
+      - request_headers: {header_name: x-mcp-subject, descriptor_key: subject}
+```
+
+```yaml
+# envoyproxy/ratelimit : une clé de descripteur sans valeur donne à chaque sujet sa limite.
+domain: mcp-atlas
+descriptors:
+- key: subject
+  rate_limit:
+    unit: minute
+    requests_per_unit: 600   # par sujet, pour le service entier, chaque requête MCP comptée
+```
+
+La limitation globale d'Istio utilise le même filtre et le même service par un `EnvoyFilter`.
+Kong et APISIX tiennent un compteur partagé dans Redis ; avec l'un comme l'autre, vérifiez que la
+clé est une revendication du jeton vérifié, jamais un en-tête ou un paramètre que le client peut
+écrire.
 
 ## Les requêtes qui ne finissent jamais
 
