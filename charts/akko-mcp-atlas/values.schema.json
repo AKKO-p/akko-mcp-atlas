@@ -445,7 +445,8 @@
             "integer",
             "null"
           ],
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 300
         },
         "allowedHosts": {
           "type": "array",

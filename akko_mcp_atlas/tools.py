@@ -26,6 +26,7 @@ from pydantic import Field
 from .atlas.client import AtlasClient, Credentials, segment
 from .atlas.errors import AtlasBadRequest, AtlasNotFound
 from .atlas.identity import CallIdentity
+from .atlas.settings import TYPE_NAME  # a type, classification, glossary or attribute name
 from .audit import note
 from .config import Config
 from .shaping import Shaper, compact, iso_time
@@ -34,8 +35,6 @@ from .tooling import Registrar, bounded, dumps, error_answer
 # An Atlas GUID: a UUID as Atlas makes them, or another short identifier of letters,
 # digits, - and _.
 GUID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-# A type, classification, glossary or attribute name.
-TYPE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,254}")
 # The categories of type definitions.
 TYPE_CATEGORIES = (
     "entity",
@@ -651,11 +650,10 @@ class AtlasTools:
 
     # glossary
 
-    def _glossary(
-        self, glossary: Mapping[str, Any], with_terms: bool, offset: int = 0
-    ) -> dict[str, Any]:
+    def _glossary(self, glossary: Mapping[str, Any]) -> dict[str, Any]:
+        """What a glossary is, without its terms: name, description, language and usage."""
         cut: list[str] = []
-        out = compact(
+        return compact(
             {
                 "guid": self.shaper.name(glossary.get("guid")),
                 "name": self.shaper.name(glossary.get("name")),
@@ -670,32 +668,24 @@ class AtlasTools:
                 "cut": cut,
             }
         )
-        terms = [
+
+    async def _headers(self, guid: str, kind: str, key: str, offset: int) -> list[dict[str, Any]]:
+        """A page of the glossary's ``kind`` (``terms`` or ``categories``) by name and GUID,
+        as Atlas pages it, sorted by name: one more than a page, to tell whether more follow."""
+        doc = await self._get(
+            f"/v2/glossary/{segment(guid)}/{kind}/headers",
+            {"limit": self.shaper.max_relations + 1, "offset": offset, "sort": "ASC"},
+        )
+        return [
             compact(
                 {
-                    "guid": self.shaper.name(t.get("termGuid")),
-                    "name": self.shaper.name(t.get("displayText")),
+                    "guid": self.shaper.name(h.get(key)),
+                    "name": self.shaper.name(h.get("displayText")),
                 }
             )
-            for t in _list(glossary.get("terms"))
-            if isinstance(t, Mapping)
+            for h in _list(doc)
+            if isinstance(h, Mapping)
         ]
-        categories = [
-            compact(
-                {
-                    "guid": self.shaper.name(c.get("categoryGuid")),
-                    "name": self.shaper.name(c.get("displayText")),
-                }
-            )
-            for c in _list(glossary.get("categories"))
-            if isinstance(c, Mapping)
-        ]
-        if with_terms:
-            self._slice(out, "terms", terms, offset, "next_offset")
-            self._slice(out, "categories", categories, offset, "next_offset")
-        else:
-            out["term_count"] = len(terms)
-        return out
 
     async def list_glossaries(
         self,
@@ -710,7 +700,7 @@ class AtlasTools:
                 "/v2/glossary", {"limit": wanted, "offset": self._offset(offset), "sort": "ASC"}
             )
             items = [
-                self._glossary(g, False)
+                {**self._glossary(g), "term_count": len(_list(g.get("terms")))}
                 for g in (doc if isinstance(doc, list) else [])
                 if isinstance(g, Mapping)
             ][:wanted]
@@ -728,18 +718,35 @@ class AtlasTools:
             int, _arg("the first term and category to answer, for a large glossary", minimum=0)
         ] = 0,
     ) -> str:
-        """One glossary by its GUID, with its "terms" and "categories" (by name and GUID), by
-        pages: "next_offset" says where the next page starts. Read a term with get_term."""
+        """One glossary by its GUID, with its "terms" and "categories" (by name and GUID,
+        sorted by name), by pages: "next_offset" says where the next page starts. Read a term
+        with get_term."""
         try:
             check_guid(guid)
             note(entities=[guid])  # the target, before Atlas is asked: a refusal is traced
             offset = self._start(offset)
-            doc = await self._get(f"/v2/glossary/{segment(guid)}")
-            if not isinstance(doc, Mapping):
-                raise AtlasNotFound("atlas answered no glossary")
-            answer = self._glossary(doc, True, offset)
-            note(entities=[guid], rows=len(answer.get("terms", [])))
+            # The glossary itself as an entity, without its relations: the glossary's own
+            # answer holds every term, however many. Its terms and categories come by pages.
+            doc = await self._get(
+                f"/v2/entity/guid/{segment(guid)}",
+                {"minExtInfo": True, "ignoreRelationships": True},
+            )
+            entity = _mapping(_mapping(doc).get("entity"))
+            if entity.get("typeName") != "AtlasGlossary":
+                raise AtlasNotFound("atlas holds no glossary of this GUID")
+            answer = self._glossary(
+                {**_mapping(entity.get("attributes")), "guid": entity.get("guid")}
+            )
+            page = self.shaper.max_relations
+            terms = await self._headers(guid, "terms", "termGuid", offset)
+            categories = await self._headers(guid, "categories", "categoryGuid", offset)
+            for key, items in (("terms", terms), ("categories", categories)):
+                if items[:page]:
+                    answer[key] = items[:page]
+            if len(terms) > page or len(categories) > page:
+                answer["next_offset"] = offset + page
             length = len(answer.get("terms", []))
+            note(entities=[guid], rows=length)
             return self._bounded_page(
                 answer, ("terms", "categories"), (("terms", offset, length, "next_offset"),)
             )

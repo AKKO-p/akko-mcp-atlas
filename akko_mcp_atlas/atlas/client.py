@@ -23,20 +23,23 @@ What an answer means:
 - a 404 with an Atlas error code (``ATLAS-404-…``): ``AtlasNotFound``; a 400 with one
   (``ATLAS-400-…``): ``AtlasBadRequest``. A 404 or a 400 without one (a page, a wrong path
   behind Knox) is ``AtlasUnavailable``;
+- a 500 with an Atlas error code (``ATLAS-500-…``): Atlas itself failed on this request (a
+  query its graph could not run, say), and another address would run it again at the same cost:
+  ``AtlasUnavailable`` with the code, and no other address is tried;
 - a refused connection, a connection that does not open within
   ``ATLAS_CONNECT_TIMEOUT_SECONDS``, a request that could not be sent in time, a body that
-  cannot be decoded or a 5xx: the next address is tried; when none answers,
-  ``AtlasUnavailable``. A request sent and not answered in time is not sent again to another
-  address (Atlas may still be running it: a costly query would run twice): it is
-  ``AtlasUnavailable``, or the call's time budget when the call's budget cut its wait. An
-  address that could not be connected to, or that did not answer in time, is left for the
-  next one in the calls that follow, and logged once, by its position in ``ATLAS_URL``,
-  until it answers again;
+  cannot be decoded or any other 5xx (a proxy's, a server starting): the next address is
+  tried; when none answers, ``AtlasUnavailable``. A request sent and not answered in time is
+  not sent again to another address (Atlas may still be running it: a costly query would run
+  twice): it is ``AtlasUnavailable``, or the call's time budget when the call's budget cut its
+  wait. An address that could not be connected to, or that did not answer in time, is left
+  for the next one in the calls that follow, and logged once, by its position in
+  ``ATLAS_URL``, until it answers again;
 - a 200 that is not JSON (a Knox login page) or JSON that cannot be read:
   ``AtlasUnavailable``; a 204: ``None``;
 - a body longer than ``ATLAS_MAX_RESPONSE_BYTES`` once decoded, or in a content coding
   other than none, ``identity``, ``gzip`` or ``deflate``: ``AtlasAnswerTooLarge``, for this
-  request alone. Only the body of a 200, 400, 403 or 404 is read.
+  request alone. Only the body of a 200, 400, 403 or 404 is read, and of a 500 in JSON.
 
 A 401 to a request sent with the server's own account (Basic or a Knox token) holds the
 account (`akko_mcp_atlas.atlas.account.AccountGuard`): its requests are refused without
@@ -62,7 +65,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping
 from dataclasses import dataclass
 from http.cookiejar import Cookie, CookieJar
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -89,7 +92,10 @@ _REFUSED = (401, 403)
 # never reaches the audit or the agent.
 ATLAS_CODE = re.compile(r"ATLAS-\d{3}-\d{2}-[0-9A-Z]{3}")
 # The answers whose body is read: a 200 holds the document, the others an Atlas error code.
-_READ_BODY = frozenset({200, 400, 403, 404})
+_READ_BODY = frozenset({200, 400, 403, 404, 500})
+# Atlas's code of a request it failed itself (ATLAS-500-00-001...): another address would run it
+# again, at the same cost, to the same end.
+_FAILED = "ATLAS-500-"
 ACCEPT_ENCODING = "gzip, deflate"
 # The most bytes decoded in one step of a compressed body.
 _STEP = 65_536
@@ -252,6 +258,15 @@ def _error_code(response: httpx.Response, body: bytearray) -> str:
         return ""
     code = doc.get("errorCode") if isinstance(doc, dict) else None
     return code if isinstance(code, str) and ATLAS_CODE.fullmatch(code) else ""
+
+
+def _climbs(url: httpx.URL) -> bool:
+    """Whether the path of ``url``, decoded once or twice, has a ``.`` or ``..`` segment:
+    ``join`` resolves the plain ones, never ``%2e%2e``, which the server may decode."""
+    path = url.path  # decoded once by httpx
+    return any(
+        segment in (".", "..") for text in (path, unquote(path)) for segment in text.split("/")
+    )
 
 
 def _is_json(response: httpx.Response) -> bool:
@@ -420,6 +435,9 @@ class AtlasClient:
                 ) from None
             self._said.discard(at)
             if response.status_code >= 500:
+                code = _error_code(response, body) if response.status_code == 500 else ""
+                if code.startswith(_FAILED):
+                    raise self._unavailable(f"atlas failed on the request ({code})", code)
                 raise _Outage
             if response.is_success:  # a refusal proves no more than an address that answers
                 self.answered_at = time.monotonic()
@@ -428,6 +446,10 @@ class AtlasClient:
             if not response.is_redirect or not location:
                 return response, body
             target = response.url.join(location)
+            if _climbs(target):
+                # A "." or ".." the server decodes would leave the address's path behind
+                # Knox: it is never followed, whatever it seems to stay under.
+                raise AtlasRefused("atlas redirected to a path with a dot segment")
             if not self._ours(target):
                 raise AtlasRefused("atlas redirected outside ATLAS_URL (a login page?)")
             # The redirect's location carries its own query; ours goes with it only when the
@@ -474,7 +496,9 @@ class AtlasClient:
                 guard.accepted()
         try:
             body = bytearray()
-            if response.status_code in _READ_BODY:
+            status = response.status_code
+            # A 500 is read only as JSON: a proxy's error page goes unread to the next address.
+            if status in _READ_BODY and (status != 500 or _is_json(response)):
                 body = await self._body(response)
             return response, body
         finally:
@@ -565,7 +589,7 @@ class AtlasClient:
             return call.timed_out()
         return self._unavailable("atlas did not answer in time")
 
-    def _unavailable(self, why: str) -> AtlasUnavailable:
+    def _unavailable(self, why: str, code: str = "") -> AtlasUnavailable:
         """``AtlasUnavailable``, said in the log once every ``UNREACHABLE_LOG_SECONDS``, with
         the failures not said since."""
         now = time.monotonic()
@@ -577,7 +601,7 @@ class AtlasClient:
             self._warned_at, self._unheard = now, 0
         else:
             self._unheard += 1
-        return AtlasUnavailable(why)
+        return AtlasUnavailable(why, code)
 
     def close(self) -> None:
         """At the end of the process, out of its event loop: end the threads of Kerberos
