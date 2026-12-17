@@ -10,7 +10,7 @@ Le serveur écrit une ligne JSON sur le logger `mcp.audit`, sur stderr, pour cha
 | `event` | Quand |
 |---|---|
 | `tool_call` | chaque appel d'outil, ceux d'un plugin compris, quelle qu'en soit l'issue |
-| `refused` | chaque requête refusée avant qu'un outil s'exécute : à la porte (pas de jeton, un jeton refusé, un hôte, un corps ou une session que refuse le transport) et par les limites du serveur (`busy`, `rate_limited`) |
+| `refused` | chaque requête refusée avant qu'un outil s'exécute : à la porte (pas de jeton, un jeton refusé, un hôte, un corps ou une session que refuse le transport), par les limites du serveur (`busy`, `rate_limited`), et un appel d'outil auquel le SDK MCP a répondu lui-même (`unknown_tool`, `invalid_arguments`) |
 | `server_start` | une fois, quand le processus s'apprête à servir, `seq` 0 |
 | `server_stop` | une fois, quand il s'arrête, de quelque façon qu'il s'arrête |
 
@@ -64,14 +64,14 @@ serveur l'écrit sur une seule) :
 | Champ | Sens |
 |---|---|
 | `ts`, `event` | quand la ligne a été écrite (la fin de l'appel, UTC, ISO 8601 à la milliseconde), et `tool_call` |
-| `request_id` | le `X-Request-Id` envoyé par le proxy ou la passerelle devant le serveur, quand c'est un identifiant simple (lettres, chiffres, `.`, `_`, `:`, `-`, 128 caractères au plus), ou un que le serveur a généré ; chaque réponse du point MCP le renvoie. Un appel en stdio reçoit le sien |
+| `request_id` | le `X-Request-Id` envoyé par le proxy ou la passerelle devant le serveur, quand ce pair figure dans `MCP_TRUSTED_PROXIES` et que l'identifiant est simple (lettres, chiffres, `.`, `_`, `:`, `-`, 128 caractères au plus), ou un que le serveur a généré (un client qui n'est pas un proxy de confiance ne le choisit jamais) ; chaque réponse du point MCP le renvoie, et chaque requête que l'appel envoie à Atlas le porte en `X-Request-Id`. Un appel en stdio reçoit le sien |
 | `tool` | l'outil appelé |
 | `subject` | l'appelant vérifié, d'après `MCP_JWT_USER_CLAIM` ; vide quand aucun jeton n'a été vérifié |
 | `client_id` | l'application à laquelle le jeton a été émis, la première des `MCP_JWT_CLIENT_CLAIMS` que porte le jeton ; vérifié avec le jeton, vide sans lui |
 | `mcp_client` | `nom/version` du client MCP tel qu'il s'est déclaré (`clientInfo`), coupés à 64 et 32 caractères, ASCII imprimable seulement. Déclaré, jamais vérifié. Vide pour un client de la révision 2025-11-25 servi sans session (`MCP_STATELESS_HTTP=true`, le défaut), qui ne se déclare qu'à son initialisation |
 | `client_ip` | l'adresse du client : celle du pair, ou derrière `MCP_TRUSTED_PROXIES`, celle que donne leur `X-Forwarded-For` ([Exploitation](operations.md#ladresse-du-client)) ; vide en stdio |
 | `identity_mode` | `ATLAS_IDENTITY_MODE` |
-| `atlas_user` | l'utilisateur qu'Atlas a vu pour les requêtes de l'appel : l'appelant en `jwt` et `impersonation` ; en `service`, `ATLAS_USER`, le principal Kerberos, ou `knox-token` pour un jeton Knox. Vide quand l'appel n'a envoyé aucune requête (un argument refusé d'abord) |
+| `atlas_user` | l'utilisateur au nom duquel le serveur a demandé à Atlas de servir les requêtes de l'appel : en `impersonation`, l'appelant, envoyé en `doAs` ; en `jwt`, le `subject` de l'appelant, dont le jeton a été échangé (Atlas ou Knox prennent l'utilisateur dans le jeton échangé, que le serveur ne lit pas : le même utilisateur quand le fournisseur d'identité garde la revendication que lit Knox égale à `MCP_JWT_USER_CLAIM`) ; en `service`, `ATLAS_USER`, le principal Kerberos, ou `knox-token` pour un jeton Knox. Vide quand l'appel n'a envoyé aucune requête (un argument refusé d'abord) |
 | `ok`, `error` | l'issue ; `error` est un code, jamais un message : le code d'erreur d'Atlas quand il en a donné un (`ATLAS-404-00-005`), la classe de toute autre erreur (`AtlasUnavailable`, `PermissionError`, `ValueError`, `CallTimeout` au-delà du budget de l'appel), `cancelled` quand le client a cessé d'attendre, le code qu'un plugin nomme avec `note(error=...)`, sinon `tool_error` |
 | `duration_ms` | la durée de l'appel |
 | `protocol_version` | la révision MCP de la requête, telle que le client l'a déclarée, 16 caractères au plus |
@@ -110,7 +110,8 @@ compte dans `mcp_atlas_request_refusals_total{reason}`. Un exemple, une requête
 |---|---|
 | `reason` | pourquoi, un code stable du tableau ci-dessous |
 | `status` | le statut HTTP de la réponse ; `0` en stdio, et pour un appel d'outil refusé par les limites du serveur, auquel il est répondu dans MCP |
-| `tool` | seulement pour un appel d'outil refusé par les limites du serveur : l'outil demandé |
+| `tool` | seulement pour un appel d'outil refusé avant de s'exécuter : l'outil demandé, tel que le client l'a écrit (ASCII imprimable, 128 caractères au plus) |
+| `mcp_client`, `identity_mode`, `protocol_version`, `rpc_id`, `mcp_session`, `trace_id`, `parent_span_id`, `trace_origin`, `token_id` | seulement pour un appel d'outil refusé avant de s'exécuter, comme sur une ligne `tool_call` : un refus se relie à la trace et à l'id JSON-RPC du client comme un appel exécuté |
 | `subject`, `client_id` | ceux d'un jeton qui a été vérifié (un refus après le jeton) ; vides sinon. Un jeton que le serveur n'a pas pu vérifier ne nomme personne |
 | `repeated`, `since`, `client_ips`, `client_ips_cut` | seulement sur la ligne qui compte les refus non écrits un à un (ci-dessous) |
 
@@ -140,6 +141,9 @@ compte dans `mcp_atlas_request_refusals_total{reason}`. Un exemple, une requête
 | `caller_busy` | 0 | un appel d'outil au-delà de `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` |
 | `rate_limited` | 0 | un appel d'outil au-delà du débit de l'appelant ou de l'application |
 | `audit_unavailable` | 0 | un appel d'outil alors que l'audit ne peut pas être écrit, avec `MCP_AUDIT_REQUIRED=true` |
+| `unknown_tool` | 0 | un appel d'outil pour un nom que ce serveur ne sert pas (un outil écarté par `MCP_TOOLS` ou `MCP_EXCLUDE_TOOLS` compris) |
+| `invalid_arguments` | 0 | un appel d'outil dont le schéma d'entrée de l'outil refuse les arguments (un argument manquant ou mal typé) ; le SDK MCP y répond, aucun outil ne s'exécute |
+| `cancelled` | 0 | un appel d'outil que le client a annulé avant que son outil s'exécute |
 
 Une connexion fermée après `MCP_REQUEST_HEADER_SECONDS` sans requête complète est comptée
 (`request_header_timeout`) mais n'écrit aucune ligne : aucune requête n'a été faite.
@@ -147,11 +151,13 @@ Une connexion fermée après `MCP_REQUEST_HEADER_SECONDS` sans requête complèt
 Une raison et un appelant vérifié écrivent au plus `MCP_AUDIT_REFUSALS_PER_MINUTE` (600) lignes par
 minute ; les requêtes sans appelant vérifié comptent ensemble. Les autres de cette minute sont
 comptées dans une ligne `refused`, écrite à sa fin ou à l'arrêt : `repeated` dit combien, `since`
-depuis quand, `client_ips` les 20 premières adresses et `client_ips_cut` combien d'autres. Un refus
+depuis quand, `client_ips` les 20 premières adresses et `client_ips_cut` combien d'autres. Elle
+tient pour plusieurs requêtes : elle ne nomme ni `tool`, ni `rpc_id`, ni session, ni trace. Un refus
 compté ne prend aucun `seq`. La métrique les compte tous.
 
-Un outil qui échoue (Atlas a refusé l'appelant, un argument a été refusé, Atlas est indisponible)
-est un `tool_call` avec `"ok": false`, pas un refus. Les requêtes au port de santé ne sont pas
+Un outil qui échoue (Atlas a refusé l'appelant, l'outil a refusé la valeur d'un argument, Atlas
+est indisponible) est un `tool_call` avec `"ok": false`, pas un refus ; des arguments que refuse
+le schéma d'entrée n'atteignent jamais l'outil, et sont `invalid_arguments`. Les requêtes au port de santé ne sont pas
 auditées.
 
 ## Le démarrage et l'arrêt du serveur
@@ -182,8 +188,12 @@ sans le sien est un processus qui ne s'est pas terminé de lui-même.
 
 ## Relier un appel à Atlas et à Ranger
 
-La ligne d'audit nomme l'utilisateur qu'Atlas a vu (`atlas_user`), l'heure, et les GUID servis.
-Atlas et Ranger tiennent leurs propres pistes :
+La ligne d'audit nomme l'utilisateur au nom duquel Atlas a été sollicité (`atlas_user`), l'heure,
+combien de requêtes l'appel a envoyées (`atlas_requests`) et les GUID servis. Chacune de ces
+requêtes porte le `request_id` de la ligne en `X-Request-Id`. Atlas et Ranger n'enregistrent pas
+cet en-tête ; un proxy devant Atlas qui le journalise (un ingress, un maillage de services, une
+passerelle d'API) relie par lui son journal d'accès à la ligne. Atlas et
+Ranger tiennent leurs propres pistes :
 
 - **L'audit Ranger du service Atlas** enregistre chaque décision d'accès avec l'utilisateur, la
   ressource (le type d'entité, la classification ou le GUID) et l'heure. En `jwt` et
@@ -193,6 +203,12 @@ Atlas et Ranger tiennent leurs propres pistes :
   lectures : ce serveur n'en fait aucun.
 - **L'audit de Knox**, en mode `jwt`, enregistre chaque requête passée par sa topologie avec
   l'utilisateur que nommait le jeton.
+
+Atlas, Ranger et Knox voient l'adresse du serveur (celle du pod, ou de la sortie), jamais celle de
+l'appelant : seule la ligne de ce serveur porte `client_ip`. Sans identifiant de requête partagé
+dans leurs propres enregistrements, la jointure se fait sur l'utilisateur et une fenêtre de
+temps : deux appels d'un même utilisateur dans la même seconde ne se distinguent par `request_id`
+que là où un proxy l'a journalisé.
 
 En mode `service`, Atlas et Ranger voient un compte pour tous les appelants : seule la ligne de ce
 serveur dit qui a demandé (`subject`, `client_id`, `client_ip`). Gardez-la comme piste de

@@ -174,7 +174,7 @@ plusieurs répliques.
 | `MCP_LOG_LEVEL` | le niveau du journal technique : `DEBUG`, `INFO`, `WARNING` ou `ERROR`. L'audit est écrit à tous les niveaux | `INFO` |
 | `MCP_SDK_LOG_LEVEL` | le niveau des loggers du SDK MCP (`mcp.*`, l'audit excepté). En `INFO` ils écrivent les identifiants de session, en `DEBUG` les requêtes, arguments compris : ne l'augmentez que pour un diagnostic | `WARNING` |
 | `MCP_OTEL` | `on` envoie les spans OpenTelemetry du serveur lui-même, un par requête, à l'exportateur que fixent les variables standard `OTEL_*` ; il demande l'extra `otel`, sinon le serveur refuse de démarrer. `off` n'en envoie aucun, et retire les spans du SDK MCP (voir [Exploitation](operations.md#opentelemetry)) | `off` |
-| `MCP_TRUSTED_PROXIES` | les proxys devant le serveur, CIDR ou adresses séparés par des virgules : l'audit lit l'adresse du client dans leur `X-Forwarded-For`, depuis la droite, et l'en-tête `traceparent` qu'ils posent relie la ligne d'un appel à leur trace. Une entrée illisible empêche le démarrage | aucun : l'adresse du pair |
+| `MCP_TRUSTED_PROXIES` | les proxys devant le serveur, CIDR ou adresses séparés par des virgules : l'audit lit l'adresse du client dans leur `X-Forwarded-For`, depuis la droite, l'en-tête `traceparent` qu'ils posent relie la ligne d'un appel à leur trace, et le `X-Request-Id` qu'ils posent devient le `request_id` de la ligne (de tout autre pair, le serveur génère le sien). Une entrée illisible empêche le démarrage | aucun : l'adresse du pair |
 
 ## Plugins et extensions
 

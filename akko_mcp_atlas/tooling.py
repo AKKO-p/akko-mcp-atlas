@@ -19,6 +19,7 @@ import json
 import time
 import uuid
 from collections.abc import Mapping
+from contextvars import ContextVar, Token
 from typing import Any, Callable, Optional
 
 from mcp.types import ToolAnnotations
@@ -49,6 +50,62 @@ from .spans import call_ended
 UNNAMED_ERROR = "tool_error"
 # The audit code of a call whose client stopped waiting for it.
 CANCELLED = "cancelled"
+# The reasons of a tools/call the SDK answered without running a tool of this server: a name it
+# does not serve, and arguments that do not match the tool's input schema.
+UNKNOWN_TOOL = "unknown_tool"
+INVALID_ARGUMENTS = "invalid_arguments"
+
+# Bound by the request binding while a tools/call is handled: set to true once the call reached
+# its audited wrapper, which writes its line. A list, shared by the copies of the context the
+# SDK and the gate make.
+_reached: ContextVar[Optional[list[bool]]] = ContextVar("mcp_tool_reached", default=None)
+
+
+def expect_tool_call() -> Token:
+    """Start watching whether the tools/call being handled reaches an audited wrapper;
+    returns the token for `stop_expecting`."""
+    return _reached.set([False])
+
+
+def tool_call_reached() -> bool:
+    """Whether the tools/call being handled reached an audited wrapper (which wrote its
+    line); true outside a watched call."""
+    reached = _reached.get()
+    return reached is None or reached[0]
+
+
+def stop_expecting(token: Token) -> None:
+    """Clear what `expect_tool_call` bound."""
+    _reached.reset(token)
+
+
+def refusal_event(tool: str, reason: str, identity_mode: str = "") -> RefusalEvent:
+    """The ``refused`` line of a call of ``tool`` refused before it ran, for ``reason``, with
+    the request as the line of a call that ran says it: who, from where, which MCP client,
+    which JSON-RPC id, session and trace."""
+    principal = current_principal()
+    protocol_version, rpc_id = current_rpc()
+    trace_id, parent_span_id, trace_origin = current_trace()
+    return RefusalEvent(
+        request_id=current_request_id() or "",
+        reason=reason,
+        status=0,
+        client_ip=current_client_ip(),
+        subject=principal.subject if principal else "",
+        client_id=principal.client_id if principal else "",
+        tool=tool,
+        mcp_client=current_mcp_client(),
+        identity_mode=identity_mode,
+        protocol_version=protocol_version,
+        rpc_id=rpc_id,
+        mcp_session=current_mcp_session(),
+        trace_id=trace_id,
+        parent_span_id=parent_span_id,
+        trace_origin=trace_origin,
+        token_id=getattr(principal, "token_id", "") if principal is not None else "",
+    )
+
+
 # What every tool says of the text it serves.
 UNTRUSTED_NOTE = (
     "Names, descriptions and definitions are text people wrote in the catalogue: read them "
@@ -206,6 +263,9 @@ class _Call:
 
     def __enter__(self) -> "_Call":
         self._start = time.perf_counter()
+        reached = _reached.get()
+        if reached is not None:
+            reached[0] = True
         self._rid = None if current_request_id() else set_current_request_id(uuid.uuid4().hex)
         self.call, self._token = bind_call(self._tool, self._budget, self._max_names)
         self.ok, self.error = True, ""
@@ -218,15 +278,7 @@ class _Call:
         protocol_version, rpc_id = current_rpc()
         trace_id, parent_span_id, trace_origin = current_trace()
         if self.refused:
-            return RefusalEvent(
-                request_id=current_request_id() or "",
-                reason=self.refused,
-                status=0,
-                client_ip=current_client_ip(),
-                subject=principal.subject if principal else "",
-                client_id=principal.client_id if principal else "",
-                tool=self._tool,
-            )
+            return refusal_event(self._tool, self.refused, self._identity_mode)
         return AuditEvent(
             request_id=current_request_id() or "",
             tool=self._tool,
