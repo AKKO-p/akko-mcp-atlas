@@ -219,6 +219,18 @@ def test_execution_problems():
     assert len(found) == 5
 
 
+@pytest.mark.parametrize(("value", "bad"), [(-1, True), (0, False), (300, False), (301, True)])
+def test_the_jwt_leeway_is_bounded_to_five_minutes(value, bad):
+    """Past 300 seconds, an expired token stays good for minutes."""
+    found = [p for p in _problems(jwt_leeway_seconds=value) if "MCP_JWT_LEEWAY_SECONDS" in p]
+    assert bool(found) is bad
+    if bad:
+        assert found == [
+            f"MCP_JWT_LEEWAY_SECONDS={value}: from 0 to 300 seconds; past that, an expired "
+            "token stays good for minutes"
+        ]
+
+
 def test_log_otel_proxy_audit_and_claim_problems():
     """Each setting outside its values is a problem naming it."""
     found = _problems(

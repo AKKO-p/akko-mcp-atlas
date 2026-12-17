@@ -26,6 +26,7 @@ from pydantic import Field
 from .atlas.client import AtlasClient, Credentials, segment
 from .atlas.errors import AtlasBadRequest, AtlasNotFound
 from .atlas.identity import CallIdentity
+from .atlas.settings import TYPE_NAME  # a type, classification, glossary or attribute name
 from .audit import note
 from .config import Config
 from .shaping import Shaper, compact, iso_time
@@ -34,8 +35,6 @@ from .tooling import Registrar, bounded, dumps, error_answer
 # An Atlas GUID: a UUID as Atlas makes them, or another short identifier of letters,
 # digits, - and _.
 GUID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-# A type, classification, glossary or attribute name.
-TYPE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,254}")
 # The categories of type definitions.
 TYPE_CATEGORIES = (
     "entity",
