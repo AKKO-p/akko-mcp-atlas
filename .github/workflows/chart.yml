@@ -23,6 +23,10 @@ env:
   K8S_SCHEMAS: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/86d045595d3f93b703bbf439cf9eb4bd6830d58f/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
   OPENSHIFT_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/6ab3493622cd387923a2d0da5234f53e80e1bd28/openshift/v4.15-strict/{{.ResourceKind}}_{{.Group}}_{{.ResourceAPIVersion}}.json
   CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/6ab3493622cd387923a2d0da5234f53e80e1bd28/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+# bash -eo pipefail for every step: a failure fails the step even when its output goes through a pipe.
+defaults:
+  run:
+    shell: bash
 jobs:
   chart:
     name: helm lint, template, kubeconform, ct lint
@@ -80,7 +84,7 @@ jobs:
       - name: http to localhost (a sidecar) renders in every mode
         run: |
           helm template mcp "$CHART" -f "$CHART/ci/default-values.yaml" \
-            --set 'atlas.urls[0]=http://localhost:21000' | grep -q 'ATLAS_URL: "http://localhost:21000"'
+            --set 'atlas.urls[0]=http://localhost:21000' | grep 'ATLAS_URL: "http://localhost:21000"' >/dev/null
       - name: the NetworkPolicy opens the ports of atlas.urls to Atlas
         # Knox on 8443 (service-values), Atlas on 21443 (impersonation-values), 443 when an https
         # address names no port.
