@@ -168,7 +168,7 @@ that means with several replicas.
 | `MCP_LOG_LEVEL` | the level of the technical log: `DEBUG`, `INFO`, `WARNING` or `ERROR`. The audit is written at every level | `INFO` |
 | `MCP_SDK_LOG_LEVEL` | the level of the MCP SDK's own loggers (`mcp.*`, the audit excepted). At `INFO` they write session ids, at `DEBUG` the requests, arguments included: raise it for a diagnosis only | `WARNING` |
 | `MCP_OTEL` | `on` sends the server's own OpenTelemetry spans, one a request, to the exporter the standard `OTEL_*` variables set; it needs the `otel` extra, or the server refuses to start. `off` sends none, and removes the MCP SDK's spans (see [Operations](operations.md#opentelemetry)) | `off` |
-| `MCP_TRUSTED_PROXIES` | the proxies in front of the server, comma-separated CIDR or addresses: the audit reads the client's address from their `X-Forwarded-For`, from the right, and the `traceparent` header they set links a call's line to their trace. An entry that does not parse refuses to start | none: the address of the peer |
+| `MCP_TRUSTED_PROXIES` | the proxies in front of the server, comma-separated CIDR or addresses: the audit reads the client's address from their `X-Forwarded-For`, from the right, the `traceparent` header they set links a call's line to their trace, and the `X-Request-Id` they set is the line's `request_id` (from any other peer, the server generates its own). An entry that does not parse refuses to start | none: the address of the peer |
 
 ## Plugins and extensions
 

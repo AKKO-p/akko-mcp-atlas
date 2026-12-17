@@ -29,16 +29,19 @@ class _FakeAuth:
         return self._p
 
 
-def _client(auth_provider, require_auth=False):
+def _client(auth_provider, require_auth=False, **keywords):
     async def whoami(_request):
         # read INSIDE the request
         return JSONResponse({"subject": current_subject(), "bearer": current_bearer()})
 
     app = Starlette(routes=[Route("/whoami", whoami)])
     app.add_middleware(
-        AuthIdentityMiddleware, auth_provider=auth_provider, require_auth=require_auth
+        AuthIdentityMiddleware,
+        auth_provider=auth_provider,
+        require_auth=require_auth,
+        trusted_proxies=keywords.get("trusted_proxies", ()),
     )
-    return TestClient(app)
+    return TestClient(app, client=keywords.get("peer", ("testclient", 50000)))
 
 
 def test_no_provider_subject_is_none():
@@ -121,20 +124,43 @@ def test_non_http_scope_passes_through():
 
 from akko_mcp_atlas.audit import current_request_id  # noqa: E402
 
+# The gateway in front of the server, listed in MCP_TRUSTED_PROXIES, and its address.
+_EDGE_NETWORKS = (ipaddress.ip_network("10.0.0.0/8"),)
+_EDGE = ("10.0.0.5", 50000)
 
-def _client_with_request_id(auth_provider=None):
+
+def _client_with_request_id(auth_provider=None, *, peer=_EDGE, trusted=_EDGE_NETWORKS):
     async def whoami(_request):
         return JSONResponse({"request_id": current_request_id()})
 
     app = Starlette(routes=[Route("/whoami", whoami)])
-    app.add_middleware(AuthIdentityMiddleware, auth_provider=auth_provider)
-    return TestClient(app)
+    app.add_middleware(AuthIdentityMiddleware, auth_provider=auth_provider, trusted_proxies=trusted)
+    return TestClient(app, client=peer)
 
 
 def test_request_id_is_honoured_when_the_edge_sends_one():
     r = _client_with_request_id().get("/whoami", headers={"X-Request-Id": "edge-42"})
     assert r.json()["request_id"] == "edge-42"
     assert r.headers["x-request-id"] == "edge-42"
+
+
+@pytest.mark.parametrize(
+    "peer, trusted",
+    [
+        (("198.51.100.9", 1), _EDGE_NETWORKS),  # a client outside the trusted proxies
+        (_EDGE, ()),  # no trusted proxy at all
+        (("testclient", 1), _EDGE_NETWORKS),  # a peer that is no address
+    ],
+)
+def test_a_request_id_from_a_client_that_is_no_trusted_proxy_is_replaced(peer, trusted):
+    """The id goes into the audit line and to Atlas: a client never chooses it, as it never
+    chooses the trace of the gateway (the same rule as for traceparent)."""
+    r = _client_with_request_id(peer=peer, trusted=trusted).get(
+        "/whoami", headers={"X-Request-Id": "chosen-by-the-client"}
+    )
+    rid = r.json()["request_id"]
+    assert rid != "chosen-by-the-client" and len(rid) == 32
+    assert r.headers["x-request-id"] == rid
 
 
 def test_request_id_is_generated_and_echoed_otherwise():
@@ -145,7 +171,7 @@ def test_request_id_is_generated_and_echoed_otherwise():
 
 
 def test_request_id_is_on_the_401_too():
-    r = _client(_FakeAuth(None), require_auth=True).get(
+    r = _client(_FakeAuth(None), require_auth=True, trusted_proxies=_EDGE_NETWORKS, peer=_EDGE).get(
         "/whoami", headers={"X-Request-Id": "edge-7"}
     )
     assert r.status_code == 401 and r.headers["x-request-id"] == "edge-7"
@@ -318,7 +344,13 @@ def _refusals(metrics):
 def test_a_refusal_at_the_door_is_audited_and_counted_without_the_token():
     audit, metrics = _Recorder(), Metrics()
     client = TestClient(
-        _door(auth_provider=_FakeAuth(None), require_auth=True, audit=audit, metrics=metrics),
+        _door(
+            auth_provider=_FakeAuth(None),
+            require_auth=True,
+            audit=audit,
+            metrics=metrics,
+            trusted_proxies=(ipaddress.ip_network("192.0.2.0/24"),),
+        ),
         client=("192.0.2.7", 1234),
     )
     client.post("/mcp")

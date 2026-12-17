@@ -8,6 +8,11 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ### Audit
 
+- `X-Request-Id` is taken only from a peer listed in `MCP_TRUSTED_PROXIES`, the rule
+  `traceparent` already followed; from any other peer the server generates the id. The id goes
+  into the audit line and now to Atlas: a client that is no trusted proxy never chooses it.
+  Behind a gateway that sets the header, list the gateway in `MCP_TRUSTED_PROXIES` to keep its
+  id.
 - A tool call the MCP SDK answers without running a tool of this server now leaves its audit
   line too: a `refused` line, `unknown_tool` for a name the server does not serve (a tool left
   out by `MCP_TOOLS` or `MCP_EXCLUDE_TOOLS` included), `invalid_arguments` for arguments the

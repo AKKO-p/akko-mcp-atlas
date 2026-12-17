@@ -248,7 +248,7 @@ sequenceDiagram
     participant A as Atlas (via Knox)
 
     H->>G: POST /mcp  Authorization, X-Request-Id
-    G->>G: id de requête : gardé ou généré
+    G->>G: id de requête : celui du proxy de confiance, ou généré
     G->>G: vérifie le JWT (JWKS, iss, aud = ce serveur, exp) → Principal(sujet)
     alt pas de jeton valide (absent, forgé, expiré, émis pour Atlas)
         G-->>H: 401  X-Reason: unauthenticated, ce qu'il faut envoyer
