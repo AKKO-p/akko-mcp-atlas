@@ -29,11 +29,12 @@ Every tool call, a plugin's included, goes through one `CallGate`, in this order
 `cancel_call` is the one way to stop the work of a call outside the event loop;
 `CallGate.cancel_all` stops those of every call in flight, for a server that stops.
 
-A refusal answers an MCP tool error (``isError: true``) whose text is the JSON every error of
-the tools has, ``{"error", "kind", "hint"}``, plus ``retry_after_seconds``: for a rate limit, the
-seconds until one more call passes; for ``busy`` and ``caller_busy``, `BUSY_RETRY_SECONDS`, a
-fixed pause (when a slot frees is not known in advance: it frees as a call ends). The
-tool layer writes its audit line (``event: refused``); the gate counts it in
+A refusal answers an MCP tool error (``isError: true``, made by
+`akko_mcp_atlas.errors.tool_error`, like every error of a tool) whose text is the JSON every
+error of the tools has, ``{"error", "kind", "hint"}``, plus ``retry_after_seconds``: for a rate
+limit, the seconds until one more call passes; for ``busy`` and ``caller_busy``,
+`BUSY_RETRY_SECONDS`, a fixed pause (when a slot frees is not known in advance: it frees as a
+call ends). The tool layer writes its audit line (``event: refused``); the gate counts it in
 ``mcp_atlas_request_refusals_total`` by its reason, ``busy``, ``caller_busy`` or
 ``rate_limited``.
 """
@@ -50,12 +51,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult
 
 from .audit import ToolCall
 from .cancellation import Cancellation
 from .config import DEFAULT_MAX_CONCURRENT_CALLS, Config
-from .errors import AUDIT_UNAVAILABLE, BUSY, RATE_LIMITED
+from .errors import AUDIT_UNAVAILABLE, BUSY, RATE_LIMITED, tool_error
 from .log_writer import AuditGuard
 
 # Past a call's deadline, the time its tool has left to answer its own time_budget error (with
@@ -96,8 +97,7 @@ class Refusal:
         }
         if self.retry_after > 0:
             body["retry_after_seconds"] = math.ceil(self.retry_after)
-        text = json.dumps(body, separators=(",", ":"))
-        return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+        return tool_error(json.dumps(body, separators=(",", ":")))
 
 
 # A call refused, or whose answer is withheld, with MCP_AUDIT_REQUIRED=true.

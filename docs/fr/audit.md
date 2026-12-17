@@ -111,7 +111,7 @@ compte dans `mcp_atlas_request_refusals_total{reason}`. Un exemple, une requête
 | `reason` | pourquoi, un code stable du tableau ci-dessous |
 | `status` | le statut HTTP de la réponse ; `0` en stdio, et pour un appel d'outil refusé par les limites du serveur, auquel il est répondu dans MCP |
 | `tool` | seulement pour un appel d'outil refusé avant de s'exécuter : l'outil demandé, tel que le client l'a écrit (ASCII imprimable, 128 caractères au plus) |
-| `mcp_client`, `identity_mode`, `protocol_version`, `rpc_id`, `mcp_session`, `trace_id`, `parent_span_id`, `trace_origin`, `token_id` | seulement pour un appel d'outil refusé avant de s'exécuter, comme sur une ligne `tool_call` : un refus se relie à la trace et à l'id JSON-RPC du client comme un appel exécuté |
+| `mcp_client`, `identity_mode`, `protocol_version`, `rpc_id`, `mcp_session`, `trace_id`, `parent_span_id`, `trace_origin`, `token_id` | seulement pour un appel d'outil refusé avant de s'exécuter, comme sur une ligne `tool_call` : un refus se relie à la trace et à l'id JSON-RPC du client comme un appel exécuté. En HTTP streamable sans session (`MCP_STATELESS_HTTP=true`, le défaut), `mcp_session` est vide sur ces lignes aussi, et `mcp_client` l'est pour un client de la révision 2025-11-25, qui ne se déclare qu'à son initialisation : un tel refus se relie à son client par `request_id`, `rpc_id`, `trace_id` et `token_id`, jamais par la session |
 | `subject`, `client_id` | ceux d'un jeton qui a été vérifié (un refus après le jeton) ; vides sinon. Un jeton que le serveur n'a pas pu vérifier ne nomme personne |
 | `repeated`, `since`, `client_ips`, `client_ips_cut` | seulement sur la ligne qui compte les refus non écrits un à un (ci-dessous) |
 

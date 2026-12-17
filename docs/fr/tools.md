@@ -391,7 +391,8 @@ dépasser est une erreur `too_large`.
 
 ## Erreurs
 
-Un outil qui échoue répond `{"error": "...", "kind": "..."}`. Le message est formulé par le
+Un outil qui échoue répond une erreur d'outil MCP : le résultat porte `isError: true`, et son
+texte est `{"error": "...", "kind": "..."}`. Le message est formulé par le
 serveur, jamais le texte d'Atlas, qui peut citer ce que contient le catalogue, une adresse ou une
 pile d'appels. Le `kind` dit ce qu'un agent peut faire :
 
@@ -411,6 +412,15 @@ pile d'appels. Le `kind` dit ce qu'un agent peut faire :
 Là où une étape suivante aide, l'erreur ajoute un `hint` : `not_found` de `get_entity` ou de
 `get_lineage` renvoie vers `search_entities`, de `get_type` vers `list_types`, de
 `describe_catalog_table` et `get_entity_by_name` vers une recherche.
+
+`isError: true` est posé sur toute erreur de tout outil, intégré ou ajouté par un plugin : une
+erreur répondue par Atlas, un argument refusé par le serveur, un appel au-delà de son budget de
+temps, et un appel refusé par le serveur avant que son outil ne s'exécute. La spécification MCP le
+demande pour une erreur d'exécution d'un outil (« reported in tool results with `isError: true` »,
+[Error Handling](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling)). Le texte est le même JSON que sans le
+drapeau. Une erreur ne porte pas de `structuredContent`, même venant d'un outil qui déclare un
+schéma de sortie : les clients MCP ne contrôlent pas une erreur contre ce schéma. `isError` dit
+que l'appel a échoué, pas où : lire `kind`.
 
 La ligne d'audit garde un code, jamais le message : le code d'erreur d'Atlas quand il en a donné
 un (`ATLAS-404-00-005`), sinon la classe de l'erreur ([Audit](audit.md#un-appel-doutil)).
