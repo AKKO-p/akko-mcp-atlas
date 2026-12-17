@@ -23,10 +23,10 @@ of Atlas and Knox, and is to be checked on your cluster before you rely on it.
 | Setup | State |
 |---|---|
 | `service` mode, Basic, direct to Apache Atlas 2.3.0 (container) | tested by the nightly integration (`integration/`): the fifteen tools, `/ready`, the audit |
-| `service` mode, Basic, direct to the Atlas 2.1 of Cloudera CDP 7.1.9 (TLS, port 31443) | tested by hand: the tools, `/ready`, `--check --strict` |
+| `service` mode, Basic, direct to an Atlas 2.1 shipped in a Hadoop distribution (TLS) | tested by hand: the tools, `/ready`, `--check --strict` |
 | `jwt` mode, token exchange with Keycloak | the exchange is tested by the nightly integration; the integration has no Knox, so Atlas refuses the exchanged token, as expected |
 | `jwt` mode through a Knox topology that accepts a Bearer JWT | not tested |
-| `service` mode through Knox (`cdp-proxy-api`, Basic) | not tested |
+| `service` mode through a Knox topology for API clients (Basic) | not tested |
 | `impersonation` mode (Kerberos and `doAs`) | tested with doubles of SPNEGO and of Atlas only; not against a Kerberized Atlas |
 | Apache Atlas 2.2 and 2.4 | not tested |
 
@@ -36,25 +36,23 @@ of Atlas and Knox, and is to be checked on your cluster before you rely on it.
 
 | Path to Atlas | `ATLAS_URL` | Notes |
 |---|---|---|
-| through Knox | `https://<knox>:8443/gateway/<topology>/atlas` | the Knox topology that exposes Atlas's API; the `jwt` mode needs it to accept a Bearer JWT from your identity provider |
-| through Knox on Cloudera CDP | `https://<knox>:8443/gateway/cdp-proxy-api/atlas` | the API topology, which takes Basic credentials (or a token); never `cdp-proxy`, see below |
-| direct, TLS | `https://<host>:21443` | Atlas's default TLS port; use the one your Atlas listens on |
-| direct, TLS, on Cloudera CDP | `https://<host>:31443` | the TLS port of Atlas on CDP (31000 without TLS) |
+| through Knox | `https://<knox>:8443/gateway/<topology>/atlas` | the Knox topology made for API clients, which takes Basic credentials (or a token), never one with single sign-on (see below); the `jwt` mode needs it to accept a Bearer JWT from your identity provider |
+| direct, TLS | `https://<host>:21443` | Atlas's default TLS port; a distribution may use another: take the one your Atlas listens on |
 | direct, plain | `http://<host>:21000` | Atlas's default port; accepted for `service` without a password or token, for Kerberos with a warning, and for any mode on a loopback address |
 | high availability | two addresses, comma-separated | the passive server's redirect to the active one is followed; a silent address is set aside |
 
-**A Knox topology for browsers does not serve this server.** A topology with single sign-on (on
-Cloudera CDP, `cdp-proxy`) answers a request without a browser session with a redirect to its
+**A Knox topology for browsers does not serve this server.** A topology with single sign-on
+answers a request without a browser session with a redirect to its
 login page. The server never follows a redirect out of `ATLAS_URL`: each call answers
 `permission` (`atlas redirected outside ATLAS_URL`), and `/ready` answers `atlas_unavailable`.
-Point `ATLAS_URL` at the topology made for API clients (on CDP, `cdp-proxy-api`), and check that
+Point `ATLAS_URL` at the topology made for API clients, and check that
 it exposes Atlas: a topology without the `ATLAS` (or `ATLAS-API`) service answers 404 under
 `/atlas`. A quick check from the server's network, with the account's password read from the
 prompt:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' -u "$ATLAS_USER" \
-  https://<knox>:8443/gateway/cdp-proxy-api/atlas/api/atlas/admin/version
+  https://<knox>:8443/gateway/<api-topology>/atlas/api/atlas/admin/version
 # 200: the topology exposes Atlas and takes the account; 401: the account; 302: an SSO topology;
 # 404: the topology does not expose Atlas
 ```
