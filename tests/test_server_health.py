@@ -486,6 +486,20 @@ def test_a_403_of_the_version_is_refused_without_holding_the_account():
     assert refused.value.code == "atlas_auth_failed" and guard.held() == 0.0
 
 
+def test_a_403_of_the_version_releases_a_held_account():
+    """Authenticated, then refused the version: the account itself is accepted."""
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    now = [1000.0]
+    guard = AccountGuard(clock=lambda: now[0])
+    guard.refused(401)
+    now[0] += 60.0
+    transport = _atlas(httpx.Response(200, json=_ACTIVE), httpx.Response(403))
+    with pytest.raises(NotReady) as refused:
+        ping_atlas(settings(), 1.0, transport=transport, guard=guard)
+    assert refused.value.code == "atlas_auth_failed" and guard.held() == 0.0
+
+
 @pytest.mark.parametrize("status", [404, 503])
 def test_a_version_that_does_not_answer_is_unavailable(status):
     transport = _atlas(httpx.Response(200, json=_ACTIVE), httpx.Response(status))

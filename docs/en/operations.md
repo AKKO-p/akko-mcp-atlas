@@ -193,8 +193,9 @@ These endpoints exist over the HTTP transports only, on the health port (`MCP_HE
   (Basic or a Knox token), the server sends nothing with that account: 60 seconds the first time,
   then twice as long after each new refusal, up to 15 minutes. The tools answer `refused` without
   asking Atlas, `/ready` answers `atlas_auth_failed`, and `mcp_atlas_account_held` is 1. When the
-  hold ends, one request alone tries the account (it waits `ATLAS_TIMEOUT_SECONDS` at most); an
-  answer Atlas serves releases it. A change of the secret's file (`ATLAS_PASSWORD_FILE`,
+  hold ends, one request alone tries the account (it waits `ATLAS_TIMEOUT_SECONDS` at most); any
+  answer that proves the account was authenticated releases it: a 2xx, or a 4xx other than 401
+  and 407 (a 403 or a 404 to the trial included). A change of the secret's file (`ATLAS_PASSWORD_FILE`,
   `ATLAS_KNOX_TOKEN_FILE`, a rotated Kubernetes Secret) releases it at once, so a corrected
   password is tried without waiting. A secret given in a plain variable only changes with a
   restart. The log says it once, at `ERROR`: `atlas refused the server's account (401): check
