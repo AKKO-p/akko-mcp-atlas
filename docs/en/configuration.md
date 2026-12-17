@@ -134,7 +134,7 @@ that means with several replicas.
 |---|---|---|
 | `MCP_CALL_TIMEOUT_SECONDS` | time budget of one tool call, every Atlas request and token exchange of the call included, counted from the call's arrival. Past it, no request starts, those in flight are cancelled and the agent gets a `time_budget` error. `0` sets no budget, and is warned of | `60` |
 | `MCP_MAX_CONCURRENT_CALLS` | tool calls one process runs at once, from 1 to 1024. Past them, a call is refused `busy` at once, never queued | `32` |
-| `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` | how many of those calls one caller may run at once, up to 1024, `0` for no limit of its own. Past it, only that caller is refused `busy`, and the audit says `caller_busy` | `0` |
+| `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` | how many of those calls one caller may run at once, up to 1024, `0` for no limit of its own. Past it, only that caller is refused `busy`, and the audit says `caller_busy`. The default keeps one agent that fans out its calls from taking every slot of the pod | `4` |
 | `MCP_RATE_LIMIT_CALLER_PER_MINUTE` | calls a minute each caller may make, `0` for no limit. The caller is the verified subject; without one, in `service` mode, every call counts as the service account, and otherwise as one shared caller | `600` |
 | `MCP_RATE_LIMIT_CALLER_BURST` | calls a caller may make at once before the rate applies, from 1 to 1000000 | `60` |
 | `MCP_RATE_LIMIT_CLIENT_PER_MINUTE` | calls a minute each client application may make, whoever its user, `0` for no limit. The application is the verified `client_id` of the token (`MCP_JWT_CLIENT_CLAIMS`) | `0` |

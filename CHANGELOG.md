@@ -28,6 +28,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   directory behind Atlas. Any answer that proves the account was authenticated (a 2xx, or a 4xx
   other than 401 and 407, such as a 403 to the trial) releases it. Metric
   `mcp_atlas_account_held`.
+- The documentation advises leaving out `search_dsl` and `get_entity_audit` in the `service`
+  mode (`MCP_EXCLUDE_TOOLS`), and says why.
 
 ### Changed
 
@@ -36,6 +38,15 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - A `select` of `search_dsl` counts and pages its rows (`count`, `next_offset`); `list_glossaries`
   answers `count`.
 - `ATLAS_MAX_RESPONSE_BYTES` defaults to 4 MiB (was 16 MiB) and stops at 64 MiB.
+- `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` defaults to 4 (was 0, no limit): one agent that fans out
+  its calls no longer takes every slot of a pod.
+- A 500 with an Atlas error code (`ATLAS-500-…`) is no longer sent to another address of
+  `ATLAS_URL`: Atlas failed on the request, and another address would run it again.
+- `get_glossary` asks Atlas for one page of terms and one of categories
+  (`/v2/glossary/{guid}/terms/headers`, `.../categories/headers`), sorted by name, and reads the
+  glossary itself as an entity without its relations: a glossary of any size answers within
+  `ATLAS_MAX_RESPONSE_BYTES`. `terms_cut` and `categories_cut` are gone: Atlas does not say how
+  many are left.
 - A request to Atlas sent and not answered in time is not sent again to another address.
 - Kerberos sends its token with the first request: each request is sent once.
 - A DSL query with a `limit` or `offset` clause is refused: the page is given by the arguments.
@@ -74,6 +85,10 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   loopback address.
 - A redirect whose location has its own query keeps the caller's `doAs`.
 - The labels, header classifications and lists of a type definition are bounded.
+- The documentation lists as tested only what ran against a real Atlas, says to use a Knox
+  topology made for API clients (never one with single sign-on), says which address `atlas.proxyuser.<name>.hosts` must hold from Kubernetes, and
+  shows how to mirror a release into an internal registry and verify it without internet. The
+  design notes no longer compare the server with another project.
 
 ### Security
 
