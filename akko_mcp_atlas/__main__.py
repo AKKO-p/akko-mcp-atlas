@@ -362,7 +362,7 @@ def main() -> None:  # pragma: no cover - process glue, proven by running it
 
     metrics.known_tools(exposed)
     metrics.built(__version__, config.identity_mode, config.transport)
-    audit.start(start_fields(config, exposed, atlas_fields(settings)))
+    audit.start(start_fields(config, exposed, atlas_fields(settings), settings))
     ended: BaseException | None = None
     try:
         auth_provider = build_auth(config, _audiences(extensions), metrics.jwks_fetched)

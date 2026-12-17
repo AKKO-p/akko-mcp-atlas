@@ -14,8 +14,10 @@ process writes on ``mcp.audit``, around its calls:
 
 ``config_sha256`` never hashes a secret: the digest of a weak password is cracked offline. In
 the canonical form, every secret is ``set`` or ``unset``: changing a secret leaves the digest
-as it was, changing a limit changes it. It covers the settings of the core (``Config``), not
-the settings of the Atlas connection, summed up in ``atlas`` without an address or a secret.
+as it was, changing a limit changes it. It covers the settings of the core (``Config``) and
+those of the Atlas connection: its addresses, ``ATLAS_CLUSTERS``, the SHA-256 of the CA bundle
+and the rest (`atlas_canonical`), so that a server pointed at another Atlas, or trusting
+another CA, has another digest.
 
 The commit comes from the image: its build writes it in the package (``BUILD_FILE``), and
 nothing at run time can change it. Outside an image, ``build`` is empty. The digest of the
@@ -42,6 +44,7 @@ from .extensions import extension_names
 __all__ = [
     "SERVER_START",
     "SERVER_STOP",
+    "atlas_canonical",
     "atlas_fields",
     "build_commit",
     "config_digest",
@@ -84,9 +87,37 @@ def canonical(config: Config) -> dict[str, Any]:
     return dict(sorted(form.items()))
 
 
-def config_digest(config: Config) -> str:
-    """The SHA-256 of the canonical form of ``config``, in hexadecimal."""
-    text = json.dumps(canonical(config), separators=(",", ":"), sort_keys=True, default=str)
+def atlas_canonical(settings: AtlasSettings) -> dict[str, Any]:
+    """The Atlas connection as the digest reads it: its addresses, its Trino catalogs and
+    clusters, the SHA-256 of the CA bundle, every other setting; the secret and the proxy only
+    ``set`` or ``unset`` (a proxy's address may carry a password)."""
+    return {
+        "urls": list(settings.urls),
+        "identity_mode": settings.identity_mode,
+        "auth": settings.auth,
+        "user": settings.user,
+        "principal": settings.principal,
+        "keytab": settings.keytab,
+        "spn": settings.spn,
+        "clusters": dict(sorted(settings.clusters.items())),
+        "table_types": list(settings.table_types),
+        "timeout_seconds": settings.timeout_seconds,
+        "connect_timeout_seconds": settings.connect_timeout_seconds,
+        "max_concurrent_requests": settings.max_concurrent_requests,
+        "max_response_bytes": settings.max_response_bytes,
+        "ca_sha256": settings.ca_sha256,
+        "proxy": "set" if settings.proxy else "unset",
+        "secret": "set" if settings.secret_set() else "unset",
+    }
+
+
+def config_digest(config: Config, settings: Optional[AtlasSettings] = None) -> str:
+    """The SHA-256 of the canonical form of ``config``, and of ``settings`` when given, in
+    hexadecimal."""
+    form: dict[str, Any] = canonical(config)
+    if settings is not None:
+        form = {"core": form, "atlas": atlas_canonical(settings)}
+    text = json.dumps(form, separators=(",", ":"), sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -132,11 +163,14 @@ def stop_reason(transport: str, exc: BaseException | None) -> str:
 
 
 def start_fields(
-    config: Config, tools: Iterable[str], atlas: Optional[Mapping[str, Any]] = None
+    config: Config,
+    tools: Iterable[str],
+    atlas: Optional[Mapping[str, Any]] = None,
+    settings: Optional[AtlasSettings] = None,
 ) -> dict[str, Any]:
     """The fields of the ``server_start`` line of a server configured by ``config`` that
-    exposes ``tools`` and reads ``atlas`` (`atlas_fields`); never a secret, never a value
-    read."""
+    exposes ``tools`` and reads ``atlas`` (`atlas_fields`) through ``settings``; never a
+    secret, never a value read."""
     return {
         "version": __version__,
         "build": build_commit(),
@@ -160,5 +194,5 @@ def start_fields(
         },
         "atlas": dict(atlas or {}),
         "otel": config.otel,
-        "config_sha256": config_digest(config),
+        "config_sha256": config_digest(config, settings),
     }
