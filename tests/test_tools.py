@@ -34,6 +34,7 @@ from tests.atlas_double import (
     TERM_GUID,
     FakeAtlas,
     error,
+    glossary_entity,
     header,
     table_entity,
 )
@@ -892,8 +893,9 @@ def test_glossaries_of_an_odd_shape_answer_none():
 
 
 def test_a_glossary_answers_its_terms_and_categories():
-    """Terms and categories by name and GUID; the long description when there is no short
-    one, the language and the usage."""
+    """The glossary as an entity, without its relations, then its terms and categories by
+    pages, by name and GUID; the long description when there is no short one, the language
+    and the usage."""
     mcp, audit, fake, _ = atlas_tools()
     out = run(mcp, "get_glossary", guid=GLOSSARY_GUID)
     assert out == {
@@ -904,17 +906,24 @@ def test_a_glossary_answers_its_terms_and_categories():
         "terms": [{"guid": TERM_GUID, "name": "Customer"}],
         "categories": [{"guid": "cat-1", "name": "Sales"}],
     }
-    assert fake.last().url.path == f"/api/atlas/v2/glossary/{GLOSSARY_GUID}"
+    entity, terms, categories = fake.requests
+    assert entity.url.path == f"/api/atlas/v2/entity/guid/{GLOSSARY_GUID}"
+    assert dict(entity.url.params) == {"minExtInfo": "true", "ignoreRelationships": "true"}
+    assert terms.url.path == f"/api/atlas/v2/glossary/{GLOSSARY_GUID}/terms/headers"
+    assert categories.url.path == f"/api/atlas/v2/glossary/{GLOSSARY_GUID}/categories/headers"
+    # A page of terms (MCP_MAX_RELATIONS, 200 by default), and one more to see what follows.
+    assert dict(terms.url.params) == {"limit": "201", "offset": "0", "sort": "ASC"}
     assert audit.events[-1].entities == (GLOSSARY_GUID,) and audit.events[-1].rows == 1
-    doc = {
-        "guid": "g",
-        "longDescription": "Long",
-        "language": "fr",
-        "usage": "u" * 30,
-        "terms": ["odd"],
-        "categories": ["odd"],
-    }
-    mcp, audit, _, _ = atlas_tools(FakeAtlas({"/v2/glossary/g": doc}), text_chars=5)
+    doc = glossary_entity("g", longDescription="Long", language="fr", usage="u" * 30)
+    del doc["entity"]["attributes"]["qualifiedName"]
+    fake = FakeAtlas(
+        {
+            "/v2/entity/guid/g": doc,
+            "/v2/glossary/g/terms/headers": ["odd"],
+            "/v2/glossary/g/categories/headers": {"odd": "shape"},
+        }
+    )
+    mcp, audit, _, _ = atlas_tools(fake, text_chars=5)
     out = run(mcp, "get_glossary", guid="g")
     assert out == {
         "guid": "g",
@@ -926,13 +935,20 @@ def test_a_glossary_answers_its_terms_and_categories():
     assert audit.events[-1].rows == 0
 
 
-def test_a_glossary_that_is_no_object_is_not_found():
-    """A list instead of a glossary."""
-    mcp, _, _, _ = atlas_tools(FakeAtlas({"/v2/glossary/g": []}))
+@pytest.mark.parametrize(
+    "doc",
+    [[], {"entity": "odd"}, {"entity": {"typeName": "hive_table", "guid": "g"}}],
+)
+def test_a_guid_that_is_no_glossary_is_not_found(doc):
+    """A list, an entity of another shape, or an entity of another type: never read as a
+    glossary, and its terms are not asked."""
+    fake = FakeAtlas({"/v2/entity/guid/g": doc})
+    mcp, _, _, _ = atlas_tools(fake)
     assert run(mcp, "get_glossary", guid="g") == {
-        "error": "atlas answered no glossary",
+        "error": "atlas holds no glossary of this GUID",
         "kind": "not_found",
     }
+    assert len(fake.requests) == 1
 
 
 def test_a_term_answers_its_definition_relations_and_assignments():

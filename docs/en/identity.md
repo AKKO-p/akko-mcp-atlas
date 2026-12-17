@@ -115,6 +115,14 @@ atlas.proxyuser.mcp-atlas.users=*
 atlas.proxyuser.mcp-atlas.groups=analysts
 ```
 
+`hosts` is matched against the address Atlas sees the request come from, and that is rarely the
+pod's. On Kubernetes or OpenShift, a request that leaves the cluster usually carries the address
+of the node the pod runs on (source NAT), or the cluster's egress address when an egress IP or an
+egress gateway is set; a proxy or Knox in between shows its own address. Ask the network team
+which address leaves the cluster, or read it in Atlas's access log after one request, and list
+that address (all the nodes' addresses when there is no egress IP). A `doAs` refused only from
+some pods is a node missing from `hosts`.
+
 Narrow `hosts` to the addresses the server runs from, and `users` or `groups` to the users the
 agents may act for. Atlas honours `doAs` only on a request authenticated with Kerberos, as its
 code reads; verify on your target cluster that a request as the server's principal with
@@ -158,6 +166,22 @@ caller, not which one:
 ```text
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as one service account, whoever calls; Atlas and Ranger cannot tell callers apart
 ```
+
+In this mode, leave out `search_dsl` and `get_entity_audit` unless every caller needs them:
+
+```bash
+export MCP_EXCLUDE_TOOLS=search_dsl,get_entity_audit
+```
+
+- **`search_dsl`.** A broad DSL query can keep Atlas's graph busy, and in this mode Atlas and
+  Ranger see only the account. A costly query, or a burst of them, cannot be tied to a caller on
+  Atlas's side, nor limited there for one caller.
+- **`get_entity_audit`.** The audit of an entity names the people who changed it, and when.
+  In this mode every caller reads it for every entity the account may read, whatever Ranger
+  grants the caller.
+
+`search_entities` answers the same needs as `search_dsl` for an agent: a name, a type, a
+classification or a term.
 
 A password or a Knox token is refused over plain `http` to another host, and over plain
 `http` to any host when `ATLAS_PROXY` carries it; Kerberos over `http` starts with a warning. Token verification stays on by default. To run without it, locally, also

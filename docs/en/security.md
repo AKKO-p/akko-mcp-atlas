@@ -73,10 +73,12 @@ should still keep a human in the loop for anything that matters.
 - **CSRF header.** Every request carries `X-XSRF-HEADER`, which Atlas's CSRF filter asks of
   clients that are not browsers, and a `User-Agent` of `akko-mcp-atlas/<version>`.
 - **Bounded answers.** A body is read as a stream and stopped past `ATLAS_MAX_RESPONSE_BYTES`
-  once decompressed (gzip and deflate only); only the body of a 200, 400, 403 or 404 is read.
+  once decompressed (gzip and deflate only); only the body of a 200, 400, 403 or 404 is read, and
+  of a 500 in JSON.
 - **No retry on an answer.** A 401 or a 403 is a refusal, at once, with no other address tried,
-  so that no loop of attempts locks an account. A 5xx or a transport error moves to the next
-  address. An address that did not answer is set aside for the next calls, and logged once, by
+  so that no loop of attempts locks an account. A 500 with an Atlas error code (`ATLAS-500-…`)
+  is Atlas failing on this request: it is not sent to another address, which would run it again
+  at the same cost. Any other 5xx, or a transport error, moves to the next address. An address that did not answer is set aside for the next calls, and logged once, by
   its position in `ATLAS_URL`.
 - **Nothing in the messages.** No error, log line or audit line holds an address, a user, the
   text of an answer or a secret.
@@ -189,6 +191,45 @@ cosign verify-attestation --type slsaprovenance1 --certificate-identity "$IDENTI
 A Python package, from the release: `cosign verify-blob --bundle <file>.sigstore.json` with the
 same identity and issuer. Without cosign, `gh attestation verify oci://<image> --repo
 AKKO-p/akko-mcp-atlas` checks the provenance with a GitHub account.
+
+### Mirroring a release into an internal registry
+
+A cluster that cannot reach GHCR or Docker Hub pulls from a registry inside its network. The
+copy must keep the image's digest, every platform of its index, and what is attached to it. The
+signature, the SBOM and the provenance are stored as OCI referrers of the image (cosign 3), not
+as tags. Copy them along with the image, then verify in the internal registry, where nothing can
+reach Sigstore:
+
+```bash
+VERSION=X.Y.Z
+DIGEST=sha256:...                              # the digest of the release's image (index)
+SRC=ghcr.io/akko-p/akko-mcp-atlas@$DIGEST
+DST=registry.internal.example/mirror/akko-mcp-atlas
+# 1. The image, its platforms and its referrers, digests kept (ORAS 1.3).
+oras cp -r "$SRC" "$DST:$VERSION"
+# 2. Once, where the internet is reachable: Sigstore's trust root, then carry the file inside.
+cosign initialize && cp ~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json .
+# 3. Inside the network: the same checks as above, against the mirror and the trust root only.
+IDENTITY=https://github.com/AKKO-p/akko-mcp-atlas/.github/workflows/release.yml@refs/tags/v$VERSION
+ISSUER=https://token.actions.githubusercontent.com
+cosign verify --trusted-root trusted_root.json --certificate-identity "$IDENTITY" \
+  --certificate-oidc-issuer "$ISSUER" "$DST@$DIGEST"
+cosign verify-attestation --type slsaprovenance1 --trusted-root trusted_root.json \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$DST@$DIGEST" > /dev/null
+```
+
+What each tool copies:
+- `oras cp -r` copies the index, its platforms and the referrers.
+- `skopeo copy --all --preserve-digests` copies the image and every platform with their digests,
+  but not the referrers. Follow it with `oras cp -r` when your mirroring process is built on
+  skopeo.
+- `cosign copy` (3.1) did not carry these referrers in our test. Verification of the copy failed
+  with `no signatures found`.
+
+The transparency log entry travels inside the signature. `cosign verify` checks it with the trust
+root's keys, without reaching Rekor. Fetch the trust root again before each new release you
+mirror: a file older than a rotation of Sigstore's keys may not verify a newer signature.
+Deploy by digest (`image.digest` in the chart), so the cluster runs exactly what was verified.
 
 ## Reporting a vulnerability
 

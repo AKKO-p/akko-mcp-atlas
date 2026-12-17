@@ -157,7 +157,8 @@ DEFAULT_REQUEST_BODY_SECONDS = 30.0
 # The tool calls one process runs at once; past them a call is refused ``busy`` at once.
 DEFAULT_MAX_CONCURRENT_CALLS = 32
 MAX_MAX_CONCURRENT_CALLS = 1024
-DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER = 0
+# One caller (an agent that fans out its calls) cannot take every slot of a pod: 4 at once.
+DEFAULT_MAX_CONCURRENT_CALLS_PER_CALLER = 4
 # The most clock drift a token's times are forgiven: more keeps an expired token good.
 MAX_JWT_LEEWAY_SECONDS = 300
 # The readiness probe: how long it waits for Atlas, and how long its answer is kept.
