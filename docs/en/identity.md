@@ -73,7 +73,11 @@ On the Knox side, the topology that exposes Atlas must accept a Bearer JWT from 
 provider: its JWT federation provider verifies the signature (against the provider's public key
 or JWKS), the issuer and the audience you request, and passes the user it names to Atlas. How
 this is configured depends on your Knox version and on how it is managed: check it on your
-cluster. Without Knox, an Atlas that verifies Bearer tokens
+cluster. Knox 1.3 as a Hadoop distribution ships it cannot take a password and a JWT in one
+topology (its JWT provider refuses a request without a token, and its Basic provider knows no
+token): the JWT goes to a topology of its own, next to the one that takes Basic.
+[`integration/knox/`](../../integration/knox/) runs the server through such a pair of topologies,
+in front of a Kerberized Atlas 2.1. Without Knox, an Atlas that verifies Bearer tokens
 itself is needed for this mode.
 
 The [`integration/`](../../integration/) folder holds a Keycloak realm and an Atlas, run together.
@@ -148,7 +152,9 @@ reads the `userName` Atlas answers:
 This matters behind Knox. A Knox topology authenticates the server, then sends its own request
 to Atlas, with its own `doAs` or none: Atlas then serves every request as Knox's user or as the
 server's account, never as the caller, and Ranger grants each caller what that account may
-read. Point `ATLAS_URL` at Atlas itself in this mode, or use the `jwt` mode through Knox.
+read. A `doAs` the server sends to Knox does not reach Atlas: Knox puts its own, the user it
+authenticated (the run in [`integration/knox/`](../../integration/knox/) checks it). Point
+`ATLAS_URL` at Atlas itself in this mode, or use the `jwt` mode through Knox.
 
 The negotiation is SPNEGO, with `pyspnego` (the `kerberos` extra, in the container image). Each
 negotiation reads the keytab into a cache of its own in memory and asks the KDC for a ticket.
