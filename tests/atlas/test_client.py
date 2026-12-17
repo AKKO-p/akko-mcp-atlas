@@ -715,20 +715,45 @@ def test_a_redirect_outside_the_addresses_is_a_refusal(location):
 
 def test_a_redirect_must_stay_under_the_address_path():
     """Behind a gateway, the address's path bounds what is ours."""
-    base = "https://knox.example:8443/gateway/cdp-proxy-api/atlas"
+    base = "https://knox.example:8443/gateway/default/atlas"
 
     def handler(request):
         if request.url.path.endswith("/start"):
-            return httpx.Response(
-                302, headers={"location": "/gateway/cdp-proxy-api/atlas/api/atlas/end"}
-            )
+            return httpx.Response(302, headers={"location": "/gateway/default/atlas/api/atlas/end"})
         if request.url.path.endswith("/end"):
-            return httpx.Response(302, headers={"location": "/gateway/cdp-proxy-api/atlas"})
-        if request.url.path == "/gateway/cdp-proxy-api/atlas":
+            return httpx.Response(302, headers={"location": "/gateway/default/atlas"})
+        if request.url.path == "/gateway/default/atlas":
             return httpx.Response(302, headers={"location": "/gateway/other/api/atlas/x"})
         return ok(request)
 
     assert isinstance(one(handler, "/start", ATLAS_URL=base), AtlasRefused)
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "/gateway/default/atlas/%2e%2e/%2e%2e/other/api/atlas/x",
+        "/gateway/default/atlas/api/%2E%2E/x",
+        "/gateway/default/atlas/api/%252e%252e/x",
+        "/gateway/default/atlas/api/%2e/x",
+    ],
+)
+def test_a_redirect_with_a_dot_segment_is_refused(location):
+    """A ".." the server decodes would climb out of the address's path behind Knox, while the
+    encoded path seems to stay under it: refused, and never sent."""
+    base = "https://knox.example:8443/gateway/default/atlas"
+    seen: list[str] = []
+
+    def handler(request):
+        seen.append(request.url.raw_path.decode())
+        return httpx.Response(302, headers={"location": location})
+
+    got = one(handler, ATLAS_URL=base)
+    assert (
+        isinstance(got, AtlasRefused)
+        and str(got) == "atlas redirected to a path with a dot segment"
+    )
+    assert len(seen) == 1
 
 
 def test_too_many_redirects_is_an_outage():

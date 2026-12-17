@@ -157,10 +157,18 @@ entités d'Atlas ne distinguent plus les appelants, et chaque appelant lit ce qu
 lire. L'appelant reste nommé dans la ligne d'audit de ce serveur (`subject`), à côté du compte
 qu'Atlas a vu (`atlas_user`). Donnez au compte des droits de lecture seulement, et seulement sur
 ce que tout appelant de ce serveur peut lire. Le serveur journalise un avertissement au démarrage,
-`--check` l'affiche, et chaque hôte le reçoit dans les `instructions` de l'initialisation MCP :
+et `--check` l'affiche :
 
 ```text
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
+```
+
+Chaque hôte le reçoit aussi, dans les `instructions` de l'initialisation MCP, sans le nom du
+compte. Un hôte, et le modèle qu'il alimente, doivent savoir qu'un seul compte lit pour tous les
+appelants, pas lequel :
+
+```text
+ATLAS_IDENTITY_MODE=service: every request reads Atlas as one service account, whoever calls; Atlas and Ranger cannot tell callers apart
 ```
 
 Dans ce mode, laissez de côté `search_dsl` et `get_entity_audit` sauf si tous les appelants en

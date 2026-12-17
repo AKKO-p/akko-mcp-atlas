@@ -9,6 +9,7 @@
     "event",
     "audit_version",
     "instance",
+    "server",
     "seq",
     "transport"
   ],
@@ -169,6 +170,9 @@
     "instance": {
       "type": "string",
       "pattern": "^[0-9a-f]{12}$"
+    },
+    "server": {
+      "const": "akko-mcp-atlas"
     },
     "seq": {
       "type": "integer",
