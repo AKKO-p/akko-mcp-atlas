@@ -908,3 +908,102 @@ def test_a_read_timeout_the_calls_budget_cut_is_the_calls_time_budget():
             await client.aclose()
 
     assert asyncio.run(inner())
+
+
+# ---- the server's account held after Atlas refused it
+
+
+def _guarded(handler, **env):
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    guard = AccountGuard()
+    client = AtlasClient(settings(**env), transport=transport(handler), guard=guard)
+    return client, guard
+
+
+def test_a_refused_account_is_not_sent_again_until_its_hold_ends():
+    """A wrong password: the first request is refused by Atlas, the next ones by the server
+    without being sent, so that the directory behind Atlas never locks the account."""
+    from akko_mcp_atlas.atlas.account import HELD
+
+    sent = []
+
+    def refuse(request):
+        sent.append(request)
+        return httpx.Response(401)
+
+    client, guard = _guarded(refuse)
+    call = Credentials(user="svc")
+    first, second, third = run(client, (PATH, None, call), (PATH, None, call), (PATH, None, call))
+    assert isinstance(first, AtlasRefused) and "(401)" in str(first)
+    assert isinstance(second, AtlasRefused) and str(second) == HELD
+    assert isinstance(third, AtlasRefused) and len(sent) == 1
+    assert guard.held() > 0
+
+
+def test_a_held_request_is_not_counted_as_sent_in_the_audit_line():
+    client, guard = _guarded(lambda request: httpx.Response(401))
+    guard.refused(401)
+
+    async def inner():
+        call, token = bind_call("search_entities", budget_seconds=5)
+        try:
+            with pytest.raises(AtlasRefused):
+                await client.get(PATH, credentials=Credentials())
+        finally:
+            reset_call(token)
+            await client.aclose()
+        return call.atlas_requests
+
+    assert asyncio.run(inner()) == 0
+
+
+def test_a_403_or_a_callers_token_never_holds_the_account():
+    """A 403 is Atlas refusing an object or a doAs to an account it authenticated; a 401 to a
+    caller's own token says nothing of the server's account."""
+    sent = []
+
+    def answer(request):
+        sent.append(request)
+        return httpx.Response(403 if "Basic" in request.headers.get("authorization", "") else 401)
+
+    client, guard = _guarded(answer)
+    results = run(
+        client,
+        (PATH, None, Credentials(user="svc")),
+        (PATH, None, Credentials(user="alice", bearer="tok")),
+        (PATH, None, Credentials(user="svc")),
+    )
+    assert all(isinstance(r, AtlasRefused) for r in results) and len(sent) == 3
+    assert guard.held() == 0.0
+
+
+def test_an_answer_served_releases_the_account():
+    """When the hold ends, one request tries the account; served, it releases it."""
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    now = [1000.0]
+    guard = AccountGuard(clock=lambda: now[0])
+    client = AtlasClient(
+        settings(),
+        transport=transport(lambda request: httpx.Response(200, json={"ok": 1})),
+        guard=guard,
+    )
+    guard.refused(401)
+    now[0] += 60.0
+    assert run(client, (PATH, None, Credentials()), (PATH, None, Credentials())) == [
+        {"ok": 1},
+        {"ok": 1},
+    ]
+    assert guard.held() == 0.0
+
+
+def test_kerberos_and_the_jwt_mode_have_no_account_to_hold():
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    jwt = settings(ATLAS_IDENTITY_MODE="jwt", ATLAS_USER=None, ATLAS_PASSWORD=None)
+    client = AtlasClient(
+        jwt, transport=transport(lambda r: httpx.Response(401)), guard=AccountGuard()
+    )
+    assert client.guard is None
+    asyncio.run(client.aclose())
