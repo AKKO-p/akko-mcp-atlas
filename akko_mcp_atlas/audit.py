@@ -38,9 +38,10 @@ wait with ``time_allowed(timeout)``: its own timeout, or what is left of the cal
 when that is shorter.
 
 Each line says when it was written (``ts``, UTC, ISO 8601 with milliseconds) and what it
-is (``event``): ``tool_call`` for a call, ``refused`` for a request the door turned away
-before any tool ran (``RefusalEvent``, written by the middleware with a stable ``reason``
-code, never the token nor a claim of a token it could not verify). A call's line also says
+is (``event``): ``tool_call`` for a call, ``refused`` for a request turned away before any
+tool ran (``RefusalEvent``, with a stable ``reason`` code, never the token nor a claim of a
+token the server could not verify): by the door, by the server's limits, or by the MCP SDK
+(a tool it does not serve, arguments its input schema refuses). A call's line also says
 who Atlas saw (``atlas_user``), under which identity mode, which application asked for the
 token (``client_id``, a verified claim), which MCP client says it is calling
 (``mcp_client``, declared by the client at initialization, never verified) and from which
@@ -88,6 +89,8 @@ MCP_CLIENT_VERSION_CHARS = 32
 # The longest protocol revision and JSON-RPC id a line keeps; the client declares them too.
 PROTOCOL_VERSION_CHARS = 16
 RPC_ID_CHARS = 64
+# The longest tool name a line keeps, for a call refused before its tool was found.
+TOOL_NAME_CHARS = 128
 # The version of the line's format, shared with akko-mcp-trino (whose 0.9 lines are version
 # 1, implicit): the same SIEM parsers read both servers' lines.
 AUDIT_VERSION = 2
@@ -179,6 +182,12 @@ def set_current_mcp_client(label: str) -> Token:
 def reset_current_mcp_client(token: Token) -> None:
     """Clear the client bound by ``set_current_mcp_client``."""
     _current_mcp_client.reset(token)
+
+
+def tool_label(name: Any) -> str:
+    """A tool name the client asked for, as a line keeps it: printable ASCII only, at most
+    ``TOOL_NAME_CHARS`` characters. A name the server does not serve is the client's text."""
+    return _declared(name, TOOL_NAME_CHARS)
 
 
 def rpc_label(value: Any) -> str:
@@ -372,8 +381,27 @@ CORE_FIELDS = frozenset(
         "transport",
         "server",
         "line_cut",
+        # The line that counts the refusals not written one by one.
+        "repeated",
+        "since",
+        "client_ips",
+        "client_ips_cut",
         *LIFECYCLE_FIELDS,
     }
+)
+
+
+# The fields of a tool call's request that its ``refused`` line carries too, after ``tool``.
+TOOL_REFUSAL_FIELDS = (
+    "mcp_client",
+    "identity_mode",
+    "protocol_version",
+    "rpc_id",
+    "mcp_session",
+    "trace_id",
+    "parent_span_id",
+    "trace_origin",
+    "token_id",
 )
 
 
@@ -510,9 +538,11 @@ class RefusalEvent:
     are those of a verified token, empty otherwise: a token the server could not verify
     names nobody, and none of its claims is written.
 
-    A tool call the server's limits refused (``busy``, ``rate_limited``) is answered within
-    MCP, not by an HTTP status: its ``status`` is 0, as over stdio, and its line names the
-    ``tool``; a refusal at the door names none."""
+    A tool call refused before its tool ran (by the server's limits: ``busy``,
+    ``rate_limited``...; by the SDK: ``unknown_tool``, ``invalid_arguments``) is answered
+    within MCP, not by an HTTP status: its ``status`` is 0, as over stdio, and its line names
+    the ``tool`` and the request as a tool call's line does (`TOOL_REFUSAL_FIELDS`), so that a
+    refusal joins the client's trace and JSON-RPC id; a refusal at the door names none."""
 
     request_id: str
     reason: str
@@ -522,10 +552,20 @@ class RefusalEvent:
     client_id: str = ""
     ts: str = field(default_factory=utc_now)
     tool: str = ""
+    mcp_client: str = ""
+    identity_mode: str = ""
+    protocol_version: str = ""
+    rpc_id: str = ""
+    mcp_session: str = ""
+    trace_id: str = ""
+    parent_span_id: str = ""
+    trace_origin: str = ""
+    token_id: str = ""
 
     def as_dict(self) -> dict:
-        """The line as a plain dict, ready for JSON; ``tool`` only for a refused tool call."""
-        line = {
+        """The line as a plain dict, ready for JSON; ``tool`` and the request's fields only
+        for a refused tool call."""
+        line: dict[str, Any] = {
             "ts": self.ts,
             "event": REFUSED,
             "request_id": self.request_id,
@@ -537,6 +577,7 @@ class RefusalEvent:
         }
         if self.tool:
             line["tool"] = self.tool
+            line.update((name, getattr(self, name)) for name in TOOL_REFUSAL_FIELDS)
         return line
 
 
@@ -776,7 +817,9 @@ class _Refusals:
             "since": self.first["ts"],
             "client_ips": list(self.addresses),
         }
-        line.pop("tool", None)  # they may have asked for several
+        # They may have asked for several tools, in several requests, sessions and traces.
+        for name in ("tool", *TOOL_REFUSAL_FIELDS):
+            line.pop(name, None)
         if self.addresses_cut:
             line["client_ips_cut"] = self.addresses_cut
         return line
