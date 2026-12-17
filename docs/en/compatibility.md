@@ -31,6 +31,7 @@ starts) are replayed by their `run.sh`, whose header says what to give it.
 | `jwt` mode through a Knox topology that accepts a Bearer JWT | not tested |
 | `service` mode through a Knox topology for API clients (Basic) | not tested |
 | `impersonation` mode (Kerberos and `doAs`), direct to a Kerberized Apache Atlas 2.3.0 and to a Kerberized Atlas 2.1 shipped in a Hadoop distribution (containers, loopback) | tested by `integration/kerberos/`: `doAs` honoured (each caller served as themself), not honoured (no proxy-user rule, a user the rule leaves out) and a refused keytab (no start), Atlas silent (up, not ready), Atlas late (ready once it answers), the audit |
+| the chart on OpenShift 4.22, SCC `restricted-v2`, UBI 9 image built in the project | tested by `integration/helm/openshift.sh`: the pod runs, not as root, `/health` 200, and fail-closed with no Atlas to reach (`/ready` 503 `atlas_unreachable`, the MCP port 401 without a token); not yet connected to an Atlas on OpenShift |
 | Apache Atlas 2.2 and 2.4 | not tested |
 
 ## Addresses

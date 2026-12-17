@@ -19,6 +19,11 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   starts with a KDC of its own (Apache Atlas 2.3.0 by default, another image by `ATLAS_IMAGE`):
   `doAs` honoured, each caller served as themself; no start when `doAs` is not honoured or the
   KDC refuses the keytab; up and not ready while Atlas is silent, ready once it answers.
+- `integration/helm/openshift.sh` builds the UBI 9 image in an OpenShift project (BuildConfig,
+  Docker strategy, from the wheelhouse), installs the chart in the `service` mode with its
+  defaults, and checks the SCC `restricted-v2`, a uid other than root, a read-only root
+  filesystem, `/health` 200, and fail-closed with nothing to reach: `/ready` 503
+  `atlas_unreachable`, the MCP port 401 without a token, no restart.
 - The compatibility page lists what they proved: the first against an Atlas 2.1 shipped in a
   Hadoop distribution, the second against it and against Apache Atlas 2.3.0.
 
