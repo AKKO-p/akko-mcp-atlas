@@ -87,6 +87,7 @@ serveur l'écrit sur une seule) :
 | `audit_version` | `2` |
 | `instance`, `seq` | 12 chiffres hexadécimaux tirés au démarrage du processus, et le rang de la ligne dans ce processus, depuis 1, chaque ligne d'audit comptée, refus compris. Un trou dans `seq` au sein d'une même `instance` est une ligne perdue entre le serveur et le stockage |
 | `transport` | `stdio`, `streamable-http` ou `sse` |
+| `server` | `akko-mcp-atlas`, sur chaque ligne de la piste : un stockage qui garde les pistes de plusieurs serveurs MCP les distingue par lui |
 | `line_cut` | seulement sur une ligne coupée à sa borne, voir ci-dessous |
 
 Chaque liste garde `MCP_AUDIT_MAX_NAMES` noms (200 par défaut) et compte les autres. Une ligne
@@ -102,7 +103,7 @@ Chaque requête refusée avant qu'un outil s'exécute écrit une ligne, avec `"e
 compte dans `mcp_atlas_request_refusals_total{reason}`. Un exemple, une requête sans jeton :
 
 ```json
-{"ts":"2026-12-16T09:41:08.547Z","level":"INFO","logger":"mcp.audit","event":"refused","request_id":"b81e4d07a2c94f5e8d3a1c6b9e0f2a47","reason":"missing_token","status":401,"client_ip":"198.51.100.7","subject":"","client_id":"","audit_version":2,"instance":"3c9e1f7a2b64","seq":7,"transport":"streamable-http"}
+{"ts":"2026-12-16T09:41:08.547Z","level":"INFO","logger":"mcp.audit","event":"refused","request_id":"b81e4d07a2c94f5e8d3a1c6b9e0f2a47","reason":"missing_token","status":401,"client_ip":"198.51.100.7","subject":"","client_id":"","audit_version":2,"instance":"3c9e1f7a2b64","seq":7,"transport":"streamable-http","server":"akko-mcp-atlas"}
 ```
 
 | Champ | Sens |
@@ -159,8 +160,8 @@ Chaque processus ouvre son audit par une ligne `server_start`, `seq` 0, et le fe
 `server_stop` :
 
 ```json
-{"ts":"2026-12-16T09:30:02.114Z","level":"INFO","logger":"mcp.audit","event":"server_start","version":"0.1.0","build":"","python":"3.12.16","mcp_sdk":"2.3.0","atlas_client":"0.28.1","identity_mode":"jwt","auth_required":true,"audit_required":false,"trusted_proxies":0,"extensions":[],"tools":["search_entities","search_dsl","get_entity","get_entity_by_name","describe_catalog_table","get_entity_classifications","get_entity_audit","get_lineage","list_glossaries","get_glossary","get_term","list_types","get_type","get_relationship","get_server_info"],"limits":{"max_result_bytes":262144,"search_max_limit":100,"lineage_max_depth":6,"call_timeout_s":60.0,"max_concurrent_calls":32,"rate_limit_caller":600,"rate_limit_client":0},"atlas":{"addresses":2,"https":true,"auth":"none","tls_verify":"ca","trino_catalogs":["hive","iceberg"],"table_types":["hive_table","iceberg_table"],"max_response_bytes":4194304},"otel":"off","config_sha256":"4d1f0b9a7c2e3856d0a4f1b7e9c25a3d6b8f0e1c4a7d9b2e5f3c6a0d8b1e4f72","audit_version":2,"instance":"3c9e1f7a2b64","seq":0,"transport":"streamable-http"}
-{"ts":"2026-12-16T10:20:41.903Z","level":"INFO","logger":"mcp.audit","event":"server_stop","reason":"signal","uptime_s":3039.789,"calls":42,"last_seq":57,"audit_version":2,"instance":"3c9e1f7a2b64","seq":58,"transport":"streamable-http"}
+{"ts":"2026-12-16T09:30:02.114Z","level":"INFO","logger":"mcp.audit","event":"server_start","version":"0.1.0","build":"","python":"3.12.16","mcp_sdk":"2.3.0","atlas_client":"0.28.1","identity_mode":"jwt","auth_required":true,"audit_required":false,"trusted_proxies":0,"extensions":[],"tools":["search_entities","search_dsl","get_entity","get_entity_by_name","describe_catalog_table","get_entity_classifications","get_entity_audit","get_lineage","list_glossaries","get_glossary","get_term","list_types","get_type","get_relationship","get_server_info"],"limits":{"max_result_bytes":262144,"search_max_limit":100,"lineage_max_depth":6,"call_timeout_s":60.0,"max_concurrent_calls":32,"rate_limit_caller":600,"rate_limit_client":0},"atlas":{"addresses":2,"https":true,"auth":"none","tls_verify":"ca","trino_catalogs":["hive","iceberg"],"table_types":["hive_table","iceberg_table"],"max_response_bytes":4194304},"otel":"off","config_sha256":"4d1f0b9a7c2e3856d0a4f1b7e9c25a3d6b8f0e1c4a7d9b2e5f3c6a0d8b1e4f72","audit_version":2,"instance":"3c9e1f7a2b64","seq":0,"transport":"streamable-http","server":"akko-mcp-atlas"}
+{"ts":"2026-12-16T10:20:41.903Z","level":"INFO","logger":"mcp.audit","event":"server_stop","reason":"signal","uptime_s":3039.789,"calls":42,"last_seq":57,"audit_version":2,"instance":"3c9e1f7a2b64","seq":58,"transport":"streamable-http","server":"akko-mcp-atlas"}
 ```
 
 | Champ | Sens |
@@ -172,7 +173,7 @@ Chaque processus ouvre son audit par une ligne `server_start`, `seq` 0, et le fe
 | `limits` | `max_result_bytes`, `search_max_limit`, `lineage_max_depth`, `call_timeout_s`, `max_concurrent_calls`, les deux débits par minute |
 | `atlas` | comment Atlas est lu, sans adresse ni secret : `addresses` (combien), `https` (si toutes le sont), `auth` (`none` en `jwt`, `kerberos`, `basic` ou `knox`), `tls_verify` (`system` ou `ca`), `trino_catalogs`, `table_types`, `max_response_bytes` |
 | `otel` | `off` ou `on` (`MCP_OTEL`) |
-| `config_sha256` | le SHA-256 d'une forme canonique de chaque réglage du serveur (`MCP_*`, et ceux de l'échange de jetons), triés par nom, où chaque secret (`MCP_USER_TOKEN`, le secret client de l'échange de jetons) ne vaut que `set` ou `unset` : changer un secret le laisse tel quel, changer une limite le change. Les réglages de la connexion à Atlas sont résumés dans `atlas` à la place |
+| `config_sha256` | le SHA-256 d'une forme canonique de chaque réglage du serveur (`MCP_*`, et ceux de l'échange de jetons), triés par nom, où chaque secret (`MCP_USER_TOKEN`, le secret client de l'échange de jetons) ne vaut que `set` ou `unset` : changer un secret le laisse tel quel, changer une limite le change. Elle couvre aussi la connexion à Atlas : ses adresses (`ATLAS_URL`), `ATLAS_CLUSTERS`, le SHA-256 du fichier d'`ATLAS_CA_BUNDLE` et ses autres réglages, le mot de passe ou le jeton et `ATLAS_PROXY` ne valant que `set` ou `unset`. Un serveur pointé vers un autre Atlas, ou qui fait confiance à une autre autorité, a une autre empreinte |
 | `reason` | pourquoi le serveur s'est arrêté : `signal` (SIGTERM, Ctrl+C), `stdin_closed` (l'hôte a fermé stdio), `error` (un démarrage qui a échoué, comme un port déjà pris, ou une exception) |
 | `uptime_s`, `calls`, `last_seq` | secondes depuis le démarrage, appels d'outils répondus, `seq` de la ligne précédant l'arrêt |
 
@@ -196,6 +197,34 @@ Atlas et Ranger tiennent leurs propres pistes :
 En mode `service`, Atlas et Ranger voient un compte pour tous les appelants : seule la ligne de ce
 serveur dit qui a demandé (`subject`, `client_id`, `client_ip`). Gardez-la comme piste de
 référence.
+
+## À côté d'akko-mcp-trino
+
+Un agent qui lit le catalogue par ce serveur et les données par akko-mcp-trino laisse deux
+pistes. Rangées dans un même stockage, elles se lisent comme une seule, par ces champs :
+
+| akko-mcp-atlas | akko-mcp-trino | Notes |
+|---|---|---|
+| `server` (`akko-mcp-atlas`) | aucun | distingue les deux pistes dans un même stockage ; les lignes d'akko-mcp-trino n'ont pas ce champ : sélectionnez-les comme les lignes qui ne l'ont pas, ou par la source du journal |
+| `ts`, `event`, `request_id`, `tool` | les mêmes | les noms d'outils diffèrent : aucun outil ne porte le même nom sur les deux serveurs (`describe_catalog_table` ici, `describe_table` là-bas) |
+| `subject`, `client_id`, `mcp_client`, `client_ip` | les mêmes | le même appelant, quand les deux serveurs vérifient des jetons du même fournisseur d'identité avec le même `MCP_JWT_USER_CLAIM` |
+| `identity_mode` | le même | les valeurs n'ont pas le même sens : les modes d'Atlas et ceux de Trino |
+| `atlas_user` | `trino_user` | qui le système derrière a vu : en mode `service`, le compte |
+| `ok`, `error`, `duration_ms` | les mêmes | `error` porte ici le code d'Atlas, là-bas le nom d'erreur de Trino |
+| `protocol_version`, `rpc_id`, `mcp_session`, `token_id` | les mêmes | par serveur : un hôte ouvre une session avec chacun |
+| `trace_id`, `parent_span_id`, `trace_origin` | les mêmes | le seul champ qui relie une étape d'un agent sur les deux serveurs |
+| `query_sha256` | `sql_sha256` | une empreinte de ce qui a été demandé, jamais comparable entre les deux |
+| `entities`, `entities_cut` | `tables`, `tables_cut` | des GUID ici, des noms Trino là-bas ; `trino_names` dans la réponse d'une table fait le lien |
+| `rows`, `truncated`, `truncated_reason` | les mêmes | |
+| `atlas_requests` | `query_ids` | les requêtes envoyées à Atlas, les requêtes que Trino a exécutées |
+| `audit_version`, `instance`, `seq`, `transport` | les mêmes | `seq` numérote les lignes de chaque processus, par serveur |
+
+**La trace les relie.** Rien d'autre ne rattache un appel au catalogue à la requête qui le suit :
+deux serveurs, deux sessions, deux identifiants de requête. Un hôte qui envoie un `traceparent`
+W3C dans le `_meta` de chaque requête, ou une passerelle qui pose l'en-tête devant les deux
+serveurs (inscrite dans `MCP_TRUSTED_PROXIES`), donne aux deux lignes le même `trace_id`. Sans
+elle, il ne reste que l'appelant et une fenêtre de temps, qui ne distinguent pas deux étapes d'un
+agent de deux agents d'une même personne.
 
 ## Envoyer la piste à un SIEM
 

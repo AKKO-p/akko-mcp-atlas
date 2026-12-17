@@ -83,7 +83,9 @@ def test_service_mode_is_announced_to_every_host_in_the_initialization_instructi
     _build(mcp_factory=factory)
     text = seen["instructions"]
     assert text.startswith("WARNING")
-    assert "ATLAS_IDENTITY_MODE=service" in text and "'svc'" in text
+    assert "ATLAS_IDENTITY_MODE=service" in text and "one service account" in text
+    # The account is named to the administrator (the log, --check), never to a host.
+    assert "svc" not in text
     assert "MCP_AUTH_ENABLED=false" in text
 
 

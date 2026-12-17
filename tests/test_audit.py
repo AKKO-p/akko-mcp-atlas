@@ -402,3 +402,18 @@ def test_a_line_long_without_a_name_to_drop_is_written_whole_and_says_so():
     kept = bounded_line(line, 2000)
     assert kept["note"] == "x" * 5000 and kept["entities"] == [] and kept["line_cut"] is True
     assert "entities_cut" not in kept
+
+
+def test_the_published_schema_declares_every_field_of_a_line() -> None:
+    """docs/audit-schema-v2.json is the contract SIEM parsers read: each field a line may
+    carry is declared there, and `server` is required with this server's name."""
+    from pathlib import Path
+
+    from akko_mcp_atlas.audit import CORE_FIELDS, SERVER
+
+    schema = json.loads(
+        (Path(__file__).resolve().parents[1] / "docs" / "audit-schema-v2.json").read_text()
+    )
+    assert set(CORE_FIELDS) <= set(schema["properties"])
+    assert "server" in schema["required"]
+    assert schema["properties"]["server"] == {"const": SERVER}
