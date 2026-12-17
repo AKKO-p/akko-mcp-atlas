@@ -5,6 +5,18 @@
   "description": "Read-only MCP server for Apache Atlas: the catalogue read as the verified user; Ranger decides.",
   "version": "0.1.0",
   "websiteUrl": "https://github.com/AKKO-p/akko-mcp-atlas",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/AKKO-p/akko-mcp-atlas/main/docs/images/logo-icon.png",
+      "mimeType": "image/png",
+      "sizes": ["256x256"]
+    },
+    {
+      "src": "https://raw.githubusercontent.com/AKKO-p/akko-mcp-atlas/main/docs/images/logo-icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
   "repository": {
     "url": "https://github.com/AKKO-p/akko-mcp-atlas",
     "source": "github"

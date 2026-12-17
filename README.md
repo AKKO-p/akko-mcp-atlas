@@ -1,4 +1,11 @@
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AKKO-p/akko-mcp-atlas/main/docs/images/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/AKKO-p/akko-mcp-atlas/main/docs/images/logo-light.svg" width="280" alt="akko-mcp-atlas">
+  </picture>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue" alt="Python">
   <img src="https://img.shields.io/badge/MCP-streamable--http%20%7C%20sse%20%7C%20stdio-blue" alt="MCP">
