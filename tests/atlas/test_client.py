@@ -509,6 +509,42 @@ def test_a_5xx_or_a_transport_error_tries_the_next_address():
     assert one(broken, ATLAS_URL=TWO) == {"host": "atlas-b.example"}
 
 
+def test_a_request_atlas_failed_itself_is_not_sent_to_another_address():
+    """A 500 with an Atlas code (ATLAS-500-...) is Atlas failing on this request: the other
+    address would run it again, at the same cost, to the same end."""
+    hosts: list[str] = []
+    outcomes: list[str] = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return error(500, "ATLAS-500-00-001")
+
+    got = one(handler, ATLAS_URL=TWO, observe=lambda outcome, seconds: outcomes.append(outcome))
+    assert isinstance(got, AtlasUnavailable) and got.atlas_code == "ATLAS-500-00-001"
+    assert str(got) == "atlas failed on the request (ATLAS-500-00-001)"
+    assert hosts == ["atlas-a.example"] and outcomes == ["unavailable"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(500, json={"errorCode": "not an atlas code"}),
+        httpx.Response(500, json={"errorCode": "ATLAS-503-00-001"}),
+        httpx.Response(500, text="<html>proxy error</html>"),
+        httpx.Response(502, json={"errorCode": "ATLAS-500-00-001"}),
+    ],
+)
+def test_any_other_5xx_still_gives_way_to_the_next_address(answer):
+    hosts: list[str] = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return answer if request.url.host == "atlas-a.example" else ok(request)
+
+    assert one(handler, ATLAS_URL=TWO) == {"host": "atlas-b.example"}
+    assert hosts == ["atlas-a.example", "atlas-b.example"]
+
+
 @pytest.mark.parametrize(
     "failure",
     [
