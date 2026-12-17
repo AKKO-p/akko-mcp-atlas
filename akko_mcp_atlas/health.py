@@ -7,9 +7,14 @@ It answers 503 only when the event loop that serves the tools has stalled.
 /ready asks ``GET /api/atlas/admin/status`` of each address of ``ATLAS_URL`` in turn
 (`ping_atlas`), with the server's own account when it has a password or a Knox token, with
 none otherwise. Atlas answers its state: ``ACTIVE`` is ready, ``PASSIVE`` (the standby of a
-high-availability pair) sends the probe to the next address. An address that asks for
-credentials the server does not send (Knox in front of the ``jwt`` mode, a Kerberos
-challenge) is reachable, and taken as ready: the probe cannot do more without a caller.
+high-availability pair) sends the probe to the next address. With an account, an active address
+is asked ``GET /api/atlas/admin/version`` too: the status answers without credentials on many
+Atlas servers, the version does not, so a wrong password makes /ready ``atlas_auth_failed``.
+A 401 holds the account (`akko_mcp_atlas.atlas.account.AccountGuard`): until the hold ends or
+the secret's file changes, the probe sends nothing and answers ``atlas_auth_failed``. An
+address that asks for credentials the server does not send (Knox in front of the ``jwt``
+mode, a Kerberos challenge) is reachable, and taken as ready: the probe cannot do more
+without a caller.
 
 Nothing /ready does blocks the event loop /health answers on: the probe runs in a thread of
 its own, bounded by ``MCP_READY_TIMEOUT_SECONDS``. A failure is kept
@@ -35,6 +40,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from .atlas.account import AccountGuard
 from .atlas.client import USER_AGENT
 from .atlas.settings import BASIC, KNOX, AtlasSettings
 from .config import (
@@ -89,10 +95,22 @@ def readiness_code(exc: BaseException) -> str:
 
 
 def ping_atlas(
-    settings: AtlasSettings, timeout: float, transport: Optional[httpx.BaseTransport] = None
+    settings: AtlasSettings,
+    timeout: float,
+    transport: Optional[httpx.BaseTransport] = None,
+    guard: Optional[AccountGuard] = None,
 ) -> None:
-    """Return when an address of ``ATLAS_URL`` is an active Atlas, within ``timeout``
-    seconds an address; raise `NotReady` or the transport's error of the last address."""
+    """Return when an address of ``ATLAS_URL`` is an active Atlas that accepts the server's
+    account, within ``timeout`` seconds a request; raise `NotReady` or the transport's error
+    of the last address.
+
+    ``admin/status`` answers without credentials on many Atlas servers: with an account
+    (Basic or a Knox token), an active address is asked ``admin/version`` too, which needs
+    one, so that a wrong password is seen. A 401 there holds the account (``guard``); while it
+    is held, nothing is sent and the probe answers ``atlas_auth_failed``."""
+    account = settings.auth in (BASIC, KNOX)
+    if account and guard is not None and guard.held():
+        raise NotReady("atlas_auth_failed", "atlas refused the account; it is held")
     auth: Optional[httpx.Auth] = None
     if settings.auth == BASIC:
         auth = httpx.BasicAuth(settings.user, settings.secret())
@@ -115,26 +133,53 @@ def ping_atlas(
             )
             try:
                 response = http.get(url + "/api/atlas/admin/status", auth=auth, headers=headers)
+                status = response.status_code
+                if status == 200 and account and _active(response):
+                    # The status may answer anyone: the version proves the account.
+                    response = http.get(
+                        url + "/api/atlas/admin/version", auth=auth, headers=headers
+                    )
+                    status = response.status_code
+                    if status == 200:
+                        if guard is not None:
+                            guard.accepted()
+                        return
             except httpx.HTTPError as exc:
                 failure = exc
                 continue
-            status = response.status_code
             if status in (401, 403):
-                if settings.auth in (BASIC, KNOX):
-                    raise NotReady("atlas_auth_failed", f"atlas refused the account ({status})")
-                return  # reachable; only a caller's credentials go further
+                if not account:
+                    return  # reachable; only a caller's credentials go further
+                if status == 401 and guard is not None:
+                    guard.refused(status)
+                raise NotReady("atlas_auth_failed", f"atlas refused the account ({status})")
             if status != 200:  # a 5xx, or a redirect, which is never followed
                 failure = NotReady("atlas_unavailable", f"atlas answered {status}")
                 continue
-            try:
-                state = response.json().get("Status", "")
-            except (ValueError, AttributeError):
-                failure = NotReady("atlas_unavailable", "atlas answered no status")
-                continue
-            if state == "ACTIVE":
+            if _active(response):  # without an account: with one, an active one has returned
                 return
-            failure = NotReady("atlas_passive", f"atlas is {str(state)[:20] or 'not active'}")
+            failure = _not_active(response)
     raise failure
+
+
+def _state(response: httpx.Response) -> Optional[str]:
+    """The ``Status`` of an ``admin/status`` answer, or None when it holds none."""
+    try:
+        state = response.json().get("Status", "")
+    except (ValueError, AttributeError):
+        return None
+    return str(state)
+
+
+def _active(response: httpx.Response) -> bool:
+    return _state(response) == "ACTIVE"
+
+
+def _not_active(response: httpx.Response) -> NotReady:
+    state = _state(response)
+    if state is None:
+        return NotReady("atlas_unavailable", "atlas answered no status")
+    return NotReady("atlas_passive", f"atlas is {state[:20] or 'not active'}")
 
 
 class LoopWatch:
