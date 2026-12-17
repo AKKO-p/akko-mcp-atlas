@@ -83,6 +83,10 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   loopback address.
 - A redirect whose location has its own query keeps the caller's `doAs`.
 - The labels, header classifications and lists of a type definition are bounded.
+- The documentation lists as tested only what ran against a real Atlas, says to use a Knox
+  topology made for API clients (never one with single sign-on), says which address `atlas.proxyuser.<name>.hosts` must hold from Kubernetes, and
+  shows how to mirror a release into an internal registry and verify it without internet. The
+  design notes no longer compare the server with another project.
 
 ### Security
 
