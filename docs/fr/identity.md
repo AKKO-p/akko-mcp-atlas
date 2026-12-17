@@ -104,6 +104,7 @@ export ATLAS_IDENTITY_MODE=impersonation
 export ATLAS_AUTH=kerberos
 export ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM
 export ATLAS_KEYTAB=/etc/security/keytabs/mcp-atlas.keytab
+export ATLAS_IMPERSONATION_CHECK_USER=mcp-atlas-check
 export ATLAS_URL=https://atlas.example.com:21443
 ```
 
@@ -117,11 +118,42 @@ atlas.proxyuser.mcp-atlas.users=*
 atlas.proxyuser.mcp-atlas.groups=analysts
 ```
 
+`hosts` est comparé à l'adresse d'où Atlas voit venir la requête, et c'est rarement celle du pod.
+Sur Kubernetes ou OpenShift, une requête qui sort du cluster porte en général l'adresse du nœud
+où tourne le pod (traduction d'adresse source), ou l'adresse de sortie du cluster quand une IP
+de sortie (egress IP) ou une passerelle de sortie est posée ; un proxy ou un Knox entre les deux
+montre sa propre adresse. Demandez à l'équipe réseau quelle adresse sort du cluster, ou lisez-la
+dans le journal d'accès d'Atlas après une requête, et inscrivez cette adresse (celles de tous les
+nœuds sans IP de sortie). Un `doAs` refusé depuis certains pods seulement est un nœud absent de
+`hosts`.
+
 Restreignez `hosts` aux adresses d'où le serveur tourne, et `users` ou `groups` aux utilisateurs
 au nom desquels les agents peuvent agir. Atlas n'honore `doAs` que sur une requête authentifiée
 par Kerberos, d'après son code ; vérifiez sur votre cluster cible qu'une requête sous le principal
 du serveur avec `doAs=<un utilisateur>` est servie au nom de cet utilisateur (l'audit d'une entité,
 ou celui de Ranger, le nomme), et qu'un `doAs` hors de la règle est refusé.
+
+**Le serveur vérifie que `doAs` atteint Atlas avant de servir.** Donnez à
+`ATLAS_IMPERSONATION_CHECK_USER` un utilisateur que la règle d'utilisateur proxy autorise, autre
+que le principal (un compte réservé à ce contrôle, sans droit dans Ranger, est le plus sûr). Au
+démarrage, et dans `--check --strict`, le serveur demande `GET /api/atlas/admin/session` avec
+`doAs=<cet utilisateur>` et lit le `userName` qu'Atlas répond :
+
+- cet utilisateur : le serveur démarre ;
+- le compte du serveur, ou tout autre utilisateur : il refuse de démarrer, et dit lequel des deux ;
+- un `403` : il refuse de démarrer, et désigne la règle d'utilisateur proxy (`hosts` doit contenir
+  l'adresse d'où Atlas voit venir les requêtes : celle du nœud ou de sortie, pas celle du pod) ;
+- pas de réponse (Atlas redémarre, ou est en panne) : il démarre, mais n'est pas prêt. `/ready`
+  répond `atlas_doas_unchecked` et redemande à chaque sonde ; un appel qui agit au nom de son
+  appelant est refusé sans être envoyé, et redemande aussi. Dès qu'Atlas a servi le contrôle, le
+  serveur sert ; si Atlas le refuse alors, `/ready` reste à `atlas_doas_refused` et le journal
+  dit pourquoi.
+
+C'est décisif derrière Knox. Une topologie Knox authentifie le serveur, puis envoie sa propre
+requête à Atlas, avec son propre `doAs` ou aucun : Atlas sert alors chaque requête au nom de
+l'utilisateur de Knox ou du compte du serveur, jamais de l'appelant, et Ranger accorde à chaque
+appelant ce que ce compte peut lire. Dans ce mode, pointez `ATLAS_URL` sur Atlas lui-même, ou
+passez par Knox en mode `jwt`.
 
 La négociation est SPNEGO, avec `pyspnego` (l'extra `kerberos`, présent dans l'image de
 conteneur). Chaque négociation charge le keytab dans un cache à elle en mémoire et demande un
@@ -148,11 +180,36 @@ entités d'Atlas ne distinguent plus les appelants, et chaque appelant lit ce qu
 lire. L'appelant reste nommé dans la ligne d'audit de ce serveur (`subject`), à côté du compte
 qu'Atlas a vu (`atlas_user`). Donnez au compte des droits de lecture seulement, et seulement sur
 ce que tout appelant de ce serveur peut lire. Le serveur journalise un avertissement au démarrage,
-`--check` l'affiche, et chaque hôte le reçoit dans les `instructions` de l'initialisation MCP :
+et `--check` l'affiche :
 
 ```text
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
 ```
+
+Chaque hôte le reçoit aussi, dans les `instructions` de l'initialisation MCP, sans le nom du
+compte. Un hôte, et le modèle qu'il alimente, doivent savoir qu'un seul compte lit pour tous les
+appelants, pas lequel :
+
+```text
+ATLAS_IDENTITY_MODE=service: every request reads Atlas as one service account, whoever calls; Atlas and Ranger cannot tell callers apart
+```
+
+Dans ce mode, laissez de côté `search_dsl` et `get_entity_audit` sauf si tous les appelants en
+ont besoin :
+
+```bash
+export MCP_EXCLUDE_TOOLS=search_dsl,get_entity_audit
+```
+
+- **`search_dsl`.** Une requête DSL large peut occuper le graphe d'Atlas, et dans ce mode Atlas
+  et Ranger ne voient que le compte. Une requête coûteuse, ou une rafale de requêtes, ne peut pas
+  être rattachée à un appelant du côté d'Atlas, ni limitée là pour un seul appelant.
+- **`get_entity_audit`.** L'audit d'une entité nomme les personnes qui l'ont modifiée, et quand.
+  Dans ce mode, chaque appelant le lit pour toutes les entités que le compte peut lire, quoi que
+  Ranger accorde à l'appelant.
+
+`search_entities` répond aux mêmes besoins que `search_dsl` pour un agent : un nom, un type, une
+classification ou un terme.
 
 Un mot de passe ou un jeton Knox est refusé en `http` simple vers un autre hôte, et en `http`
 simple vers tout hôte quand `ATLAS_PROXY` le porte ; Kerberos en

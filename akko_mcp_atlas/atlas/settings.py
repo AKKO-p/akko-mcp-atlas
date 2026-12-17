@@ -21,9 +21,11 @@ A secret may come from a file (``ATLAS_PASSWORD_FILE``, ``ATLAS_KNOX_TOKEN_FILE`
 again when it is rotated.
 """
 
+import hashlib
 import ipaddress
 import json
 import os
+import re
 import ssl
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -46,6 +48,13 @@ _BASIC_SETTINGS = (
 _KERBEROS_SETTINGS = ("ATLAS_PRINCIPAL", "ATLAS_KEYTAB", "ATLAS_SPN")
 # The entity types of a table, under which describe_catalog_table looks a Trino name up.
 DEFAULT_TABLE_TYPES = ("hive_table", "iceberg_table")
+# An Atlas type name, as the tools check them.
+TYPE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,254}")
+# The most types of ATLAS_TABLE_TYPES: describe_catalog_table asks Atlas once for each.
+MAX_TABLE_TYPES = 8
+# A user name Atlas, Ranger and Hadoop's proxy-user rules take: letters, digits, and
+# . _ @ - (a Kerberos-style user@REALM included), 1 to 256 characters.
+USER_NAME = re.compile(r"[A-Za-z0-9._@-]{1,256}")
 DEFAULT_TIMEOUT_SECONDS = 10.0
 # Well under a call's budget, so that a silent address gives way to the next one in time.
 DEFAULT_CONNECT_TIMEOUT_SECONDS = 2.0
@@ -83,7 +92,12 @@ class AtlasSettings:
     connect_timeout_seconds: float = DEFAULT_CONNECT_TIMEOUT_SECONDS
     max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
+    # The user the impersonation check asks Atlas to serve (ATLAS_IMPERSONATION_CHECK_USER).
+    check_user: str = ""
     verify: ssl.SSLContext | bool = field(default=True, repr=False, compare=False)
+    # The SHA-256 of the file of ATLAS_CA_BUNDLE, empty without one: what the digest of the
+    # configuration reads of the certificates trusted.
+    ca_sha256: str = ""
     proxy: str = field(default="", repr=False)
     _secret: FileSecret | str = field(default="", repr=False)
 
@@ -95,6 +109,10 @@ class AtlasSettings:
                 "but nothing authenticates Atlas or protects its answers without https"
             ]
         return []
+
+    def secret_set(self) -> bool:
+        """Whether the connection has a password or a Knox token, never reading it."""
+        return bool(self._secret)
 
     def secret(self) -> str:
         """Return the password or the Knox token, read again when its file was rotated."""
@@ -235,6 +253,40 @@ def _verify(env: Mapping[str, str]) -> ssl.SSLContext | bool:
         raise ValueError(f"ATLAS_CA_BUNDLE: cannot read the file ({type(exc).__name__})") from None
 
 
+def _ca_digest(env: Mapping[str, str]) -> str:
+    """The SHA-256 of the file of ``ATLAS_CA_BUNDLE`` (read by `_verify` first)."""
+    path = env.get("ATLAS_CA_BUNDLE", "").strip()
+    if not path:
+        return ""
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def _check_user(env: Mapping[str, str], mode: str, principal: str) -> str:
+    """``ATLAS_IMPERSONATION_CHECK_USER``: required in the ``impersonation`` mode, a user name
+    the proxy-user rule allows, other than the principal's own (or the check proves nothing)."""
+    user = env.get("ATLAS_IMPERSONATION_CHECK_USER", "").strip()
+    if mode != IMPERSONATION:
+        return ""
+    if not user:
+        raise ValueError(
+            "ATLAS_IDENTITY_MODE=impersonation needs ATLAS_IMPERSONATION_CHECK_USER: a user the "
+            "proxy-user rule allows, which the server asks Atlas to serve before it starts"
+        )
+    if not USER_NAME.fullmatch(user):
+        raise ValueError(
+            "ATLAS_IMPERSONATION_CHECK_USER must be a user name: letters, digits, '.', '_', '@' "
+            "and '-', 256 characters at most"
+        )
+    own = principal.split("@", 1)[0].split("/", 1)[0].lower()
+    if user.split("@", 1)[0].lower() == own:
+        raise ValueError(
+            "ATLAS_IMPERSONATION_CHECK_USER must be another user than the server's principal: "
+            "Atlas serves the principal whether or not it honours doAs"
+        )
+    return user
+
+
 def _proxy(env: Mapping[str, str]) -> str:
     proxy = env.get("ATLAS_PROXY", "").strip()
     if proxy:
@@ -350,6 +402,7 @@ def read_settings(env: Mapping[str, str]) -> AtlasSettings:
     urls = _urls(env)
     mode = env.get("ATLAS_IDENTITY_MODE", JWT).strip().lower() or JWT
     auth = _auth(env, mode, urls)
+    check_user = _check_user(env, mode, str(auth.get("principal", "")))
     types = tuple(
         dict.fromkeys(
             t.strip()
@@ -359,6 +412,14 @@ def read_settings(env: Mapping[str, str]) -> AtlasSettings:
     )
     if not types:
         raise ValueError("ATLAS_TABLE_TYPES names no entity type")
+    if len(types) > MAX_TABLE_TYPES:
+        # describe_catalog_table asks Atlas once for each, in turn.
+        raise ValueError(f"ATLAS_TABLE_TYPES names more than {MAX_TABLE_TYPES} entity types")
+    if not all(TYPE_NAME.fullmatch(t) for t in types):
+        raise ValueError(
+            "ATLAS_TABLE_TYPES must name entity types: letters, digits, '_', '.' and '-', "
+            "starting with a letter or '_'"
+        )
     return AtlasSettings(
         urls,
         identity_mode=mode,
@@ -380,7 +441,9 @@ def read_settings(env: Mapping[str, str]) -> AtlasSettings:
             MIN_RESPONSE_BYTES,
             MAX_RESPONSE_BYTES,
         ),
+        check_user=check_user,
         verify=_verify(env),
+        ca_sha256=_ca_digest(env),
         proxy=_proxy(env),
         **auth,
     )

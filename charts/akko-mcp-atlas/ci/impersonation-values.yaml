@@ -6,6 +6,7 @@ atlas:
     - https://atlas-1.example.internal:21443
     - https://atlas-2.example.internal:21443
   identityMode: impersonation
+  impersonationCheckUser: mcp-atlas-check
   kerberos:
     principal: mcp-atlas@EXAMPLE.ORG
     keytabSecret:

@@ -509,6 +509,42 @@ def test_a_5xx_or_a_transport_error_tries_the_next_address():
     assert one(broken, ATLAS_URL=TWO) == {"host": "atlas-b.example"}
 
 
+def test_a_request_atlas_failed_itself_is_not_sent_to_another_address():
+    """A 500 with an Atlas code (ATLAS-500-...) is Atlas failing on this request: the other
+    address would run it again, at the same cost, to the same end."""
+    hosts: list[str] = []
+    outcomes: list[str] = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return error(500, "ATLAS-500-00-001")
+
+    got = one(handler, ATLAS_URL=TWO, observe=lambda outcome, seconds: outcomes.append(outcome))
+    assert isinstance(got, AtlasUnavailable) and got.atlas_code == "ATLAS-500-00-001"
+    assert str(got) == "atlas failed on the request (ATLAS-500-00-001)"
+    assert hosts == ["atlas-a.example"] and outcomes == ["unavailable"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(500, json={"errorCode": "not an atlas code"}),
+        httpx.Response(500, json={"errorCode": "ATLAS-503-00-001"}),
+        httpx.Response(500, text="<html>proxy error</html>"),
+        httpx.Response(502, json={"errorCode": "ATLAS-500-00-001"}),
+    ],
+)
+def test_any_other_5xx_still_gives_way_to_the_next_address(answer):
+    hosts: list[str] = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return answer if request.url.host == "atlas-a.example" else ok(request)
+
+    assert one(handler, ATLAS_URL=TWO) == {"host": "atlas-b.example"}
+    assert hosts == ["atlas-a.example", "atlas-b.example"]
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -679,20 +715,45 @@ def test_a_redirect_outside_the_addresses_is_a_refusal(location):
 
 def test_a_redirect_must_stay_under_the_address_path():
     """Behind a gateway, the address's path bounds what is ours."""
-    base = "https://knox.example:8443/gateway/cdp-proxy-api/atlas"
+    base = "https://knox.example:8443/gateway/default/atlas"
 
     def handler(request):
         if request.url.path.endswith("/start"):
-            return httpx.Response(
-                302, headers={"location": "/gateway/cdp-proxy-api/atlas/api/atlas/end"}
-            )
+            return httpx.Response(302, headers={"location": "/gateway/default/atlas/api/atlas/end"})
         if request.url.path.endswith("/end"):
-            return httpx.Response(302, headers={"location": "/gateway/cdp-proxy-api/atlas"})
-        if request.url.path == "/gateway/cdp-proxy-api/atlas":
+            return httpx.Response(302, headers={"location": "/gateway/default/atlas"})
+        if request.url.path == "/gateway/default/atlas":
             return httpx.Response(302, headers={"location": "/gateway/other/api/atlas/x"})
         return ok(request)
 
     assert isinstance(one(handler, "/start", ATLAS_URL=base), AtlasRefused)
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "/gateway/default/atlas/%2e%2e/%2e%2e/other/api/atlas/x",
+        "/gateway/default/atlas/api/%2E%2E/x",
+        "/gateway/default/atlas/api/%252e%252e/x",
+        "/gateway/default/atlas/api/%2e/x",
+    ],
+)
+def test_a_redirect_with_a_dot_segment_is_refused(location):
+    """A ".." the server decodes would climb out of the address's path behind Knox, while the
+    encoded path seems to stay under it: refused, and never sent."""
+    base = "https://knox.example:8443/gateway/default/atlas"
+    seen: list[str] = []
+
+    def handler(request):
+        seen.append(request.url.raw_path.decode())
+        return httpx.Response(302, headers={"location": location})
+
+    got = one(handler, ATLAS_URL=base)
+    assert (
+        isinstance(got, AtlasRefused)
+        and str(got) == "atlas redirected to a path with a dot segment"
+    )
+    assert len(seen) == 1
 
 
 def test_too_many_redirects_is_an_outage():

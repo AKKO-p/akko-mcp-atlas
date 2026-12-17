@@ -6,6 +6,18 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Security (impersonation)
+
+- In the `impersonation` mode the server starts only when Atlas honours its `doAs`: it asks
+  `admin/session` with `doAs=<ATLAS_IMPERSONATION_CHECK_USER>` and reads the user Atlas answers.
+  A Knox topology in between, which serves every request as another account, refuses the start
+  instead of granting every caller that account's rights unseen. `--check --strict` runs the same
+  check. An Atlas that does not answer (a restart, an outage) does not stop the start: the
+  server starts not ready (`/ready`: `atlas_doas_unchecked`), and no call acts as its caller
+  until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
+  `ATLAS_IMPERSONATION_CHECK_USER` (chart: `atlas.impersonationCheckUser`) is required in this
+  mode and must not be the principal.
+
 ### CI
 
 - The nightly watch also audits the locks of `main` (`scripts/audit.sh`, pip-audit, the same
@@ -36,6 +48,12 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   nothing is sent with it for 60 seconds, then twice as long after each refusal up to 15 minutes,
   or until its secret file changes, so that a wrong password cannot lock the account in the
   directory behind Atlas. Metric `mcp_atlas_account_held`.
+- Every audit line carries `server` (`akko-mcp-atlas`), so that a store that keeps the trails of
+  several MCP servers tells them apart; `docs/audit-schema-v2.json` declares it, required. The
+  audit guide maps the fields of this server's line to those of akko-mcp-trino, and says why
+  the W3C trace is what joins them.
+- The documentation advises leaving out `search_dsl` and `get_entity_audit` in the `service`
+  mode (`MCP_EXCLUDE_TOOLS`), and says why.
 
 ### Changed
 
@@ -44,6 +62,15 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - A `select` of `search_dsl` counts and pages its rows (`count`, `next_offset`); `list_glossaries`
   answers `count`.
 - `ATLAS_MAX_RESPONSE_BYTES` defaults to 4 MiB (was 16 MiB) and stops at 64 MiB.
+- `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` defaults to 4 (was 0, no limit): one agent that fans out
+  its calls no longer takes every slot of a pod.
+- A 500 with an Atlas error code (`ATLAS-500-…`) is no longer sent to another address of
+  `ATLAS_URL`: Atlas failed on the request, and another address would run it again.
+- `get_glossary` asks Atlas for one page of terms and one of categories
+  (`/v2/glossary/{guid}/terms/headers`, `.../categories/headers`), sorted by name, and reads the
+  glossary itself as an entity without its relations: a glossary of any size answers within
+  `ATLAS_MAX_RESPONSE_BYTES`. `terms_cut` and `categories_cut` are gone: Atlas does not say how
+  many are left.
 - A request to Atlas sent and not answered in time is not sent again to another address.
 - Kerberos sends its token with the first request: each request is sent once.
 - A DSL query with a `limit` or `offset` clause is refused: the page is given by the arguments.
@@ -52,6 +79,10 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - The lineage keeps the nearest entities first when it is cut.
 - `atlas unreachable` is logged at most once a minute, with the count of the failures between.
 - `AtlasClient.get` requires `credentials`.
+- `config_sha256` covers the Atlas connection too: its addresses, `ATLAS_CLUSTERS`, the SHA-256
+  of the CA bundle and its other settings, never the password, the token or the proxy's address.
+- The `instructions` sent to MCP hosts in the `service` mode no longer name the account; the log
+  and `--check` still do.
 
 ### Fixed
 
@@ -82,6 +113,15 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   loopback address.
 - A redirect whose location has its own query keeps the caller's `doAs`.
 - The labels, header classifications and lists of a type definition are bounded.
+- A redirect whose path holds a `.` or `..` segment once decoded (`%2e%2e`) is refused: behind
+  Knox it could reach a path outside the topology while seeming to stay under `ATLAS_URL`.
+- `MCP_JWT_LEEWAY_SECONDS` is bounded to 0 to 300 seconds.
+- `ATLAS_TABLE_TYPES` must name Atlas type names, 8 at most: `describe_catalog_table` asks
+  Atlas once for each.
+- The documentation lists as tested only what ran against a real Atlas, says to use a Knox
+  topology made for API clients (never one with single sign-on), says which address
+  `atlas.proxyuser.<name>.hosts` must hold from Kubernetes, and shows how to mirror a release into an internal registry and verify it without internet. The
+  design notes no longer compare the server with another project.
 
 ### Security
 

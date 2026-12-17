@@ -24,6 +24,7 @@ from tests.atlas_double import (
     FakeAtlas,
     error,
     header,
+    paged,
     table_entity,
 )
 from tests.test_token_exchange import _cfg, _IdP
@@ -139,12 +140,32 @@ def test_a_page_the_byte_bound_cuts_goes_on_where_it_was_cut():
 # glossary, term and type lists by pages
 
 
-def test_a_glossary_answers_its_terms_by_pages():
-    mcp, _, _, _ = atlas_tools(max_relations=1)
-    glossary = run(mcp, "get_glossary", guid=GLOSSARY_GUID)
-    assert len(glossary["terms"]) == 1
-    rest = run(mcp, "get_glossary", guid=GLOSSARY_GUID, offset=1)
-    assert rest.get("terms", []) != glossary["terms"]
+def test_a_glossary_answers_its_terms_by_pages_that_atlas_cuts():
+    """Each page asks Atlas for one page of terms and of categories, never the whole glossary:
+    a glossary of any size answers within the bounds."""
+    terms = [{"termGuid": f"t{i}", "displayText": f"T{i}"} for i in range(5)]
+    categories = [{"categoryGuid": f"c{i}", "displayText": f"C{i}"} for i in range(3)]
+    fake = FakeAtlas(
+        {
+            f"/v2/glossary/{GLOSSARY_GUID}/terms/headers": paged(terms),
+            f"/v2/glossary/{GLOSSARY_GUID}/categories/headers": paged(categories),
+        }
+    )
+    mcp, _, _, _ = atlas_tools(fake, max_relations=2)
+    pages, offset = [], 0
+    while offset is not None:
+        out = run(mcp, "get_glossary", guid=GLOSSARY_GUID, offset=offset)
+        pages.append(
+            (
+                [t["guid"] for t in out.get("terms", [])],
+                [c["guid"] for c in out.get("categories", [])],
+            )
+        )
+        offset = out.get("next_offset")
+    assert pages == [(["t0", "t1"], ["c0", "c1"]), (["t2", "t3"], ["c2"]), (["t4"], [])]
+    asked = [dict(r.url.params) for r in fake.requests if r.url.path.endswith("/terms/headers")]
+    assert asked == [{"limit": "3", "offset": str(o), "sort": "ASC"} for o in (0, 2, 4)]
+    assert not any(r.url.path.endswith(f"/glossary/{GLOSSARY_GUID}") for r in fake.requests)
 
 
 def test_a_term_answers_its_assigned_entities_by_pages():

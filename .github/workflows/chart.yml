@@ -68,8 +68,9 @@ jobs:
           refuse "atlas.tokenExchange.url" --set atlas.tokenExchange.url=http://idp.example.internal/token
           refuse "must differ" --set atlas.tokenExchange.audience=akko-mcp-atlas
           refuse "existingSecret.name" --set existingSecret.name=
-          refuse "atlas.kerberos.principal" --set atlas.identityMode=impersonation
-          refuse "keytabSecret.name" --set atlas.identityMode=impersonation --set atlas.kerberos.principal=mcp@EXAMPLE.ORG
+          refuse "requires atlas.impersonationCheckUser" --set atlas.identityMode=impersonation
+          refuse "atlas.kerberos.principal" --set atlas.identityMode=impersonation --set atlas.impersonationCheckUser=probe
+          refuse "keytabSecret.name" --set atlas.identityMode=impersonation --set atlas.impersonationCheckUser=probe --set atlas.kerberos.principal=mcp@EXAMPLE.ORG
           refuse "atlas.user" --set atlas.identityMode=service
           refuse "/server/toolsets/0" --set 'server.toolsets[0]=nothing'
           refuse "leave no tool exposed" --set 'server.toolsets[0]=admin' --set 'server.excludeTools[0]=get_server_info'

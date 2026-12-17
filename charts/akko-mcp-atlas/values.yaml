@@ -111,7 +111,7 @@ server:
   # plugin's tool. A name that is no group or no tool refuses to render; so does a choice that
   # leaves no tool. Every tool reads; none writes.
   #   toolsets: [search, entity, lineage]
-  #   excludeTools: [get_entity_audit]
+  #   excludeTools: [search_dsl, get_entity_audit]    # advised in the `service` mode
   toolsets: null
   tools: []
   excludeTools: []
@@ -142,8 +142,9 @@ server:
   statelessHttp: true
 
 atlas:
-  # The addresses of Atlas (ATLAS_URL), such as https://atlas.example.internal:21443, or the
-  # Knox gateway's https://knox.example.internal:8443/gateway/default/atlas. Required.
+  # The addresses of Atlas (ATLAS_URL), such as https://atlas.example.internal:21443, or a Knox
+  # topology for API clients, such as https://knox.example.internal:8443/gateway/<api>/atlas;
+  # never a topology with single sign-on, which answers with a login page. Required.
   # Several addresses are a high-availability pair: /ready and each request go to the active
   # one. https is required by every mode but `service` with Kerberos; http to localhost (a
   # sidecar in extraContainers) never leaves the pod and counts as https.
@@ -152,9 +153,14 @@ atlas:
   #   jwt            each request carries a token for Atlas obtained by token exchange (RFC 8693)
   #                  for the verified caller; Knox's JWT provider (or Atlas) checks it.
   #   impersonation  the server's Kerberos account (atlas.kerberos) and doAs=<caller>, which
-  #                  Atlas honours for a proxy user allowed by atlas.proxyusers.
+  #                  Atlas honours for a proxy user allowed by atlas.proxyuser.<name>.*.
   #   service        one account for every caller (atlas.auth); Ranger cannot tell them apart.
   identityMode: jwt
+  # `impersonation` only (ATLAS_IMPERSONATION_CHECK_USER, required there): a user the proxy-user
+  # rule allows, other than the principal. Before it serves, the server asks Atlas for
+  # admin/session with doAs=<this user> and starts only when Atlas answers as that user: a
+  # Knox topology in between serves every request as another account, and nothing else says so.
+  impersonationCheckUser: ""
   # `service` only: the account's authentication (ATLAS_AUTH): `basic` (atlas.user, and the key
   # existingSecret.keys.atlasPassword), `knox` (a Knox token, key existingSecret.keys.knoxToken)
   # or `kerberos` (atlas.kerberos). `impersonation` always uses kerberos; `jwt` uses none.
@@ -228,7 +234,7 @@ auth:
   userClaim: ""
   # Signature algorithms a token may use (MCP_JWT_ALGORITHMS); empty keeps RS256.
   algorithms: []
-  # Clock drift tolerance (MCP_JWT_LEEWAY_SECONDS); null keeps 30.
+  # Clock drift tolerance (MCP_JWT_LEEWAY_SECONDS), 0 to 300; null keeps 30.
   leewaySeconds: null
   # Host header filter (MCP_ALLOWED_HOSTS), `host` or `host:port` entries; empty is off. Behind
   # an Ingress or a Route, list its host and the Service's name for callers in the cluster
@@ -254,7 +260,7 @@ limits:
   # Tool calls one pod runs at once (MCP_MAX_CONCURRENT_CALLS, 32); past them a call is refused
   # `busy` at once, never queued.
   maxConcurrentCalls: null
-  # How many of them one caller may run at once (MCP_MAX_CONCURRENT_CALLS_PER_CALLER, 0: no
+  # How many of them one caller may run at once (MCP_MAX_CONCURRENT_CALLS_PER_CALLER, 4; 0: no
   # limit of its own).
   maxConcurrentCallsPerCaller: null
   # Rate limits of tool calls, per pod (MCP_RATE_LIMIT_*): calls a minute (0 turns one off) and
