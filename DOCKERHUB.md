@@ -1,3 +1,5 @@
+![akko-mcp-atlas](https://raw.githubusercontent.com/AKKO-p/akko-mcp-atlas/main/docs/images/logo-icon.svg)
+
 # akko-mcp-atlas
 
 **Give your AI agents read-only access to your Apache Atlas catalogue, as each user, and nothing more.**
