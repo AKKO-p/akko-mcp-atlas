@@ -5,10 +5,19 @@ name: watch
 # night, by hand (workflow_dispatch, on any branch), and on a pull request that changes the
 # integration itself. A failure of the night is written in one open issue, labelled `watch`, so
 # that a regression against a live Atlas is seen the next morning, not at the release.
+#
+# By hand only, with built_from_source, the same integration also runs against the Atlas
+# versions that have no public image: each is built from its Apache source release, checked
+# against its SHA-512 (integration/atlas/Dockerfile), some 30 minutes per version.
 on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
+    inputs:
+      built_from_source:
+        description: "Also test the Atlas versions built from their source release"
+        type: boolean
+        default: false
   pull_request:
     paths: ["integration/**", ".github/workflows/watch.yml"]
 permissions:
@@ -30,6 +39,56 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: integration
+          path: integration.txt
+  built-from-source:
+    name: integration (Keycloak and Atlas ${{ matrix.atlas.version }}, built from source)
+    if: github.event_name == 'workflow_dispatch' && inputs.built_from_source
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        atlas:
+          # The released 2.5.0, from the Apache downloads; its SHA-512 is the one published
+          # beside it.
+          - version: 2.5.0
+            expected: 2.5.0
+            source: https://downloads.apache.org/atlas/2.5.0/apache-atlas-2.5.0-sources.tar.gz
+            sha512: 548d7a89f96aef4e97b901af3ba2461e7a354599c11826a6607e6a563a4ae4cbafdc1b152f65fc00390daed80b2c22dc1096f86ce3f5c57571d2ae61c36e56b3
+          # 2.6.0 is not released yet: its last release candidate (git tag release-2.6.0-rc6,
+          # commit e1457bc7ae27336a4255e3ff33b1b9db547da290), from the Apache staging area. It
+          # moves to the downloads once the vote passes, and leaves the staging area.
+          - version: 2.6.0-rc6
+            expected: 2.6.0
+            source: https://dist.apache.org/repos/dist/dev/atlas/2.6.0-rc6/apache-atlas-2.6.0-sources.tar.gz
+            sha512: 85522eaca48459f610225a899c05bcdf66eaafe1fd56fadaacf6a633cd533a36b727dac86c97a62bb701eda3e5d333b3ffa08228afca5936e2020ae45e8a2471
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Make room for the build (preinstalled SDKs the job does not use)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+        shell: bash
+      - name: Build Atlas ${{ matrix.atlas.version }} from its source release
+        env:
+          SOURCE: ${{ matrix.atlas.source }}
+          SHA512: ${{ matrix.atlas.sha512 }}
+          TAG: atlas-it:${{ matrix.atlas.version }}
+        run: |
+          docker build --progress plain -t "$TAG" --build-arg ATLAS_SOURCE_URL="$SOURCE" \
+            --build-arg ATLAS_SOURCE_SHA512="$SHA512" integration/atlas 2>&1 | tail -n 300
+          docker image ls "$TAG"
+        shell: bash
+      - name: Start, check, remove
+        env:
+          ATLAS_IMAGE: atlas-it:${{ matrix.atlas.version }}
+          ATLAS_EXPECTED_VERSION: ${{ matrix.atlas.expected }}
+        run: bash integration/run.sh 2>&1 | tee integration.txt
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: integration-atlas-${{ matrix.atlas.version }}
           path: integration.txt
   report:
     # One open issue for the failures of the night: written when the scheduled run failed, left

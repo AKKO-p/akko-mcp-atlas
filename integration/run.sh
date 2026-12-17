@@ -5,7 +5,9 @@
 #
 #   integration/run.sh
 #   COMPOSE_PROJECT_NAME=my-run MCP_IMAGE=akko-mcp-atlas:0.1.0 integration/run.sh
+#   ATLAS_IMAGE=atlas-it:2.5.0 ATLAS_EXPECTED_VERSION=2.5.0 integration/run.sh
 #
+# ATLAS_IMAGE is an Atlas built by atlas/Dockerfile; by default, the pinned image of 2.3.0.
 # Atlas takes a few minutes to start (embedded HBase, Solr and Kafka) and about 3 GiB of memory.
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -27,7 +29,7 @@ if [ -z "${MCP_IMAGE:-}" ]; then
   docker compose build --quiet mcp-service || exit 1
 fi
 
-echo "== 1. Start (project $COMPOSE_PROJECT_NAME)"
+echo "== 1. Start (project $COMPOSE_PROJECT_NAME, Atlas ${ATLAS_IMAGE:-the pinned image of 2.3.0})"
 start=$(date +%s)
 if ! docker compose up -d --no-build --wait --wait-timeout 900; then
   docker compose ps -a; docker compose logs --tail 80; exit 1

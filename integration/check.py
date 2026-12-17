@@ -49,6 +49,8 @@ FIFTEEN_TOOLS = {
 }
 DB_QN, TABLE_QN = "it_sales@primary", "it_sales.orders@primary"
 TABLE_TEXT = "Purchase orders of the integration run"
+# The version of the Atlas under test, as its admin/version answers it (compose.yaml).
+ATLAS_VERSION = os.environ.get("ATLAS_EXPECTED_VERSION", "2.3.0")
 RESULTS: list[tuple[str, bool, str]] = []
 
 
@@ -217,8 +219,8 @@ def check_service() -> None:
     )
     info = got["info"]
     check(
-        "get_server_info: Atlas 2.3, the mode and the mapped catalogs",
-        str(info.get("atlas_version", "")).startswith("2.3")
+        f"get_server_info: Atlas {ATLAS_VERSION}, the mode and the mapped catalogs",
+        str(info.get("atlas_version", "")).startswith(ATLAS_VERSION)
         and info.get("identity_mode") == "service"
         and info.get("trino_catalogs") == ["lake"],
         info,
