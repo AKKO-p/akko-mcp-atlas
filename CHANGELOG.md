@@ -27,7 +27,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   or until its secret file changes, so that a wrong password cannot lock the account in the
   directory behind Atlas. Metric `mcp_atlas_account_held`.
 - Every audit line carries `server` (`akko-mcp-atlas`), so that a store that keeps the trails of
-  several MCP servers tells them apart. The audit guide maps the fields of this server's line to
+  several MCP servers tells them apart; `docs/audit-schema-v2.json` declares it, required. The
+  audit guide maps the fields of this server's line to
   those of akko-mcp-trino, and says why the W3C trace is what joins them.
 
 ### Changed
