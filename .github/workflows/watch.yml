@@ -76,6 +76,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: versions
     if: needs.versions.outputs.tag != ''
+    # The images may be private (a private repository publishes private packages): Grype pulls
+    # them with the run's own token, read-only. Public images need it no more, and still work.
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +102,9 @@ jobs:
         env:
           TAG: ${{ needs.versions.outputs.tag }}
           SUFFIX: ${{ matrix.suffix }}
+          GRYPE_REGISTRY_AUTH_AUTHORITY: ghcr.io
+          GRYPE_REGISTRY_AUTH_USERNAME: ${{ github.actor }}
+          GRYPE_REGISTRY_AUTH_PASSWORD: ${{ github.token }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:${TAG#v}${SUFFIX}"
           echo "$image" > image.txt
