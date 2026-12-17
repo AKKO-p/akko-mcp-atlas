@@ -9,7 +9,7 @@ The server writes one JSON line on the `mcp.audit` logger, to stderr, for each o
 | `event` | When |
 |---|---|
 | `tool_call` | every tool call, a plugin's included, whatever its outcome |
-| `refused` | every request refused before a tool ran: at the door (no token, a token refused, a host, a body or a session the transport refuses) and by the server's limits (`busy`, `rate_limited`) |
+| `refused` | every request refused before a tool ran: at the door (no token, a token refused, a host, a body or a session the transport refuses), by the server's limits (`busy`, `rate_limited`), and a tool call the MCP SDK answered itself (`unknown_tool`, `invalid_arguments`) |
 | `server_start` | once, as the process is about to serve, `seq` 0 |
 | `server_stop` | once, as it stops, whichever way it stops |
 
@@ -63,14 +63,14 @@ it on one):
 | Field | Meaning |
 |---|---|
 | `ts`, `event` | when the line was written (the end of the call, UTC, ISO 8601 with milliseconds), and `tool_call` |
-| `request_id` | the `X-Request-Id` sent by the proxy or gateway in front of the server, when it is a plain identifier (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters), or one the server generated; every response of the MCP endpoint echoes it. A call over stdio gets its own |
+| `request_id` | the `X-Request-Id` sent by the proxy or gateway in front of the server, when it is a plain identifier (letters, digits, `.`, `_`, `:`, `-`, at most 128 characters), or one the server generated; every response of the MCP endpoint echoes it, and every request the call sends to Atlas carries it as `X-Request-Id`. A call over stdio gets its own |
 | `tool` | the tool called |
 | `subject` | the verified caller, from `MCP_JWT_USER_CLAIM`; empty when no token was verified |
 | `client_id` | the application the token was issued to, the first of `MCP_JWT_CLIENT_CLAIMS` the token carries; verified with the token, empty without one |
 | `mcp_client` | `name/version` of the MCP client as it declared itself (`clientInfo`), cut to 64 and 32 characters, printable ASCII only. Declared, never verified. Empty for a client of the 2025-11-25 revision served without a session (`MCP_STATELESS_HTTP=true`, the default), which declares itself only in its initialization |
 | `client_ip` | the address of the client: the peer's, or behind `MCP_TRUSTED_PROXIES`, the one their `X-Forwarded-For` gives ([Operations](operations.md#the-clients-address)); empty over stdio |
 | `identity_mode` | `ATLAS_IDENTITY_MODE` |
-| `atlas_user` | the user Atlas saw for the call's requests: the caller in `jwt` and `impersonation`; in `service`, `ATLAS_USER`, the Kerberos principal, or `knox-token` for a Knox token. Empty when the call sent no request (an argument refused first) |
+| `atlas_user` | the user the server asked Atlas to serve the call's requests as: in `impersonation`, the caller, sent as `doAs`; in `jwt`, the caller's `subject`, whose token was exchanged (Atlas or Knox take the user from the exchanged token, which the server does not read: the same user when the identity provider keeps the claim Knox reads equal to `MCP_JWT_USER_CLAIM`); in `service`, `ATLAS_USER`, the Kerberos principal, or `knox-token` for a Knox token. Empty when the call sent no request (an argument refused first) |
 | `ok`, `error` | the outcome; `error` is a code, never a message: Atlas's error code when it gave one (`ATLAS-404-00-005`), the class of any other error (`AtlasUnavailable`, `PermissionError`, `ValueError`, `CallTimeout` past the call's budget), `cancelled` when the client stopped waiting, the code a plugin names with `note(error=...)`, else `tool_error` |
 | `duration_ms` | how long the call took |
 | `protocol_version` | the MCP revision of the request, as the client declared it, 16 characters at most |
@@ -108,7 +108,8 @@ Every request refused before a tool runs writes one line, with `"event":"refused
 |---|---|
 | `reason` | why, a stable code from the table below |
 | `status` | the HTTP status of the answer; `0` over stdio, and for a tool call refused by the server's limits, which is answered within MCP |
-| `tool` | only for a tool call refused by the server's limits: the tool asked for |
+| `tool` | only for a tool call refused before it ran: the tool asked for, as the client wrote it (printable ASCII, at most 128 characters) |
+| `mcp_client`, `identity_mode`, `protocol_version`, `rpc_id`, `mcp_session`, `trace_id`, `parent_span_id`, `trace_origin`, `token_id` | only for a tool call refused before it ran, as on a `tool_call` line: a refusal joins the client's trace and JSON-RPC id like a call that ran |
 | `subject`, `client_id` | those of a token that was verified (a refusal after the token); empty otherwise. A token the server could not verify names nobody |
 | `repeated`, `since`, `client_ips`, `client_ips_cut` | only on the line that counts refusals not written one by one (below) |
 
@@ -138,6 +139,9 @@ Every request refused before a tool runs writes one line, with `"event":"refused
 | `caller_busy` | 0 | a tool call past `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` |
 | `rate_limited` | 0 | a tool call past the caller's or the application's rate |
 | `audit_unavailable` | 0 | a tool call while the audit cannot be written, with `MCP_AUDIT_REQUIRED=true` |
+| `unknown_tool` | 0 | a tool call for a name this server does not serve (a tool left out by `MCP_TOOLS` or `MCP_EXCLUDE_TOOLS` included) |
+| `invalid_arguments` | 0 | a tool call whose arguments the tool's input schema refuses (a missing or mistyped argument); the MCP SDK answers it, no tool runs |
+| `cancelled` | 0 | a tool call the client cancelled before its tool ran |
 
 A connection closed after `MCP_REQUEST_HEADER_SECONDS` without a complete request is counted
 (`request_header_timeout`) but writes no line: no request was made.
@@ -145,11 +149,13 @@ A connection closed after `MCP_REQUEST_HEADER_SECONDS` without a complete reques
 One reason and one verified caller write at most `MCP_AUDIT_REFUSALS_PER_MINUTE` (600) lines a
 minute; the requests without a verified caller count together. The others of that minute are
 counted in one `refused` line, written at its end or at the stop: `repeated` says how many,
-`since` from when, `client_ips` the first 20 addresses and `client_ips_cut` how many more. A
+`since` from when, `client_ips` the first 20 addresses and `client_ips_cut` how many more. It
+stands for many requests, so it names no `tool`, `rpc_id`, session or trace. A
 refusal counted takes no `seq`. The metric counts every one of them.
 
-A tool that fails (Atlas refused the caller, an argument was refused, Atlas is unavailable) is a
-`tool_call` with `"ok": false`, not a refusal. Requests to the health port are not audited.
+A tool that fails (Atlas refused the caller, the tool refused an argument's value, Atlas is
+unavailable) is a `tool_call` with `"ok": false`, not a refusal; arguments the input schema
+refuses never reach the tool, and are `invalid_arguments`. Requests to the health port are not audited.
 
 ## The server's start and stop
 
@@ -179,8 +185,11 @@ without one is a process that did not end by itself.
 
 ## Joining a call to Atlas and Ranger
 
-The audit line names the user Atlas saw (`atlas_user`), the time, and the GUIDs served. Atlas and
-Ranger keep their own trails:
+The audit line names the user Atlas was asked to serve (`atlas_user`), the time, how many
+requests the call sent (`atlas_requests`) and the GUIDs served. Each of those requests carries the
+line's `request_id` as `X-Request-Id`. Atlas and Ranger do not record that header; a proxy in
+front of Atlas that logs it (an ingress, a service mesh, an
+API gateway) joins its access log to the line by it. Atlas and Ranger keep their own trails:
 
 - **Ranger's audit of the Atlas service** records each access decision with the user, the
   resource (the entity type, classification or GUID) and the time. In `jwt` and `impersonation`,
@@ -190,6 +199,11 @@ Ranger keep their own trails:
   none.
 - **Knox's audit**, in `jwt` mode, records each request through its topology with the user the
   token named.
+
+Atlas, Ranger and Knox see the server's address (the pod's, or the egress's), never the
+caller's: only this server's line holds `client_ip`. Without a shared request id in their own
+records, the join is the user and a time window: two calls of one user within the same second
+are told apart by `request_id` only where a proxy logged it.
 
 In `service` mode, Atlas and Ranger see one account for every caller: only this server's line
 says who asked (`subject`, `client_id`, `client_ip`). Keep it as the trail of record.

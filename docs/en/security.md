@@ -71,7 +71,8 @@ should still keep a human in the loop for anything that matters.
   proxy reaches the identity provider: keep those variables out of the pod unless one is needed. Certificate verification cannot be
   turned off.
 - **CSRF header.** Every request carries `X-XSRF-HEADER`, which Atlas's CSRF filter asks of
-  clients that are not browsers, and a `User-Agent` of `akko-mcp-atlas/<version>`.
+  clients that are not browsers, a `User-Agent` of `akko-mcp-atlas/<version>`, and the call's
+  `X-Request-Id`, the one its audit line holds.
 - **Bounded answers.** A body is read as a stream and stopped past `ATLAS_MAX_RESPONSE_BYTES`
   once decompressed (gzip and deflate only); only the body of a 200, 400, 403 or 404 is read, and
   of a 500 in JSON.

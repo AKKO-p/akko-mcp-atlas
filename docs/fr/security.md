@@ -80,7 +80,8 @@ lit doit garder un humain dans la boucle pour tout ce qui compte.
   variables dans le pod que si l'un est nécessaire. La vérification
   des certificats ne peut pas être désactivée.
 - **En-tête CSRF.** Chaque requête porte `X-XSRF-HEADER`, que le filtre CSRF d'Atlas demande aux
-  clients qui ne sont pas des navigateurs, et un `User-Agent` `akko-mcp-atlas/<version>`.
+  clients qui ne sont pas des navigateurs, un `User-Agent` `akko-mcp-atlas/<version>`, et le
+  `X-Request-Id` de l'appel, celui que porte sa ligne d'audit.
 - **Réponses bornées.** Un corps est lu en flux et arrêté au-delà d'`ATLAS_MAX_RESPONSE_BYTES`
   une fois décompressé (gzip et deflate seulement) ; seul le corps d'un 200, 400, 403 ou 404 est
   lu, et celui d'un 500 en JSON.
