@@ -177,7 +177,7 @@ overrides the chart's value, out of reach of the render-time checks, and NOTES w
   "MCP_TOOLSETS" "server.toolsets" "MCP_TOOLS" "server.tools" "MCP_EXCLUDE_TOOLS" "server.excludeTools"
   "MCP_LOG_FORMAT" "server.logFormat" "MCP_LOG_LEVEL" "server.logLevel" "MCP_AUDIT_REQUIRED" "server.auditRequired"
   "MCP_TRUSTED_PROXIES" "server.trustedProxies" "MCP_STATELESS_HTTP" "server.statelessHttp"
-  "ATLAS_URL" "atlas.urls" "ATLAS_IDENTITY_MODE" "atlas.identityMode" "ATLAS_AUTH" "atlas.auth"
+  "ATLAS_URL" "atlas.urls" "ATLAS_IDENTITY_MODE" "atlas.identityMode" "ATLAS_IMPERSONATION_CHECK_USER" "atlas.impersonationCheckUser" "ATLAS_AUTH" "atlas.auth"
   "ATLAS_USER" "atlas.user" "ATLAS_PASSWORD" "existingSecret" "ATLAS_PASSWORD_FILE" "existingSecret"
   "ATLAS_KNOX_TOKEN" "existingSecret" "ATLAS_KNOX_TOKEN_FILE" "existingSecret"
   "ATLAS_PRINCIPAL" "atlas.kerberos.principal" "ATLAS_KEYTAB" "atlas.kerberos.keytabSecret" "ATLAS_SPN" "atlas.kerberos.spn"

@@ -44,7 +44,7 @@ Les règles de chaque mode d'identité, vérifiées au démarrage :
 | Mode | Accepte | Refuse |
 |---|---|---|
 | `jwt` | les réglages `ATLAS_TOKEN_EXCHANGE_*` ci-dessous | `ATLAS_AUTH`, tout réglage de compte (`ATLAS_USER`, `ATLAS_PASSWORD*`, `ATLAS_KNOX_TOKEN*`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, `ATLAS_SPN`), et toute adresse `http` vers un autre hôte |
-| `impersonation` | `ATLAS_AUTH=kerberos`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, éventuellement `ATLAS_SPN` | un autre `ATLAS_AUTH`, un utilisateur, un mot de passe ou un jeton, et toute adresse `http` vers un autre hôte |
+| `impersonation` | `ATLAS_AUTH=kerberos`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, `ATLAS_IMPERSONATION_CHECK_USER` (un utilisateur que la règle d'utilisateur proxy autorise, autre que le principal : le serveur ne démarre que si Atlas sert `admin/session` avec `doAs=<lui>` à son nom), éventuellement `ATLAS_SPN` | un autre `ATLAS_AUTH`, un utilisateur, un mot de passe ou un jeton, et toute adresse `http` vers un autre hôte |
 | `service` | un compte : `ATLAS_USER` et `ATLAS_PASSWORD` (ou son fichier), `ATLAS_KNOX_TOKEN` (ou son fichier), ou `ATLAS_AUTH=kerberos` avec son principal et son keytab | aucun compte, un compte à moitié donné (un utilisateur sans mot de passe), un mot de passe ou un jeton Knox en `http` vers un autre hôte. Kerberos en `http` démarre, avec un avertissement |
 
 Le `http` vers une adresse de boucle locale (`localhost`, `127.0.0.0/8`, `::1`) ne quitte jamais
