@@ -251,7 +251,7 @@ sequenceDiagram
         T->>I: exchange the caller's token (RFC 8693)
         I-->>T: token whose audience is Knox
     end
-    T->>A: GET /api/atlas/v2/... (jwt: Bearer; impersonation: SPNEGO + doAs; service: the account)
+    T->>A: GET /api/atlas/v2/...  X-Request-Id (jwt: Bearer; impersonation: SPNEGO + doAs; service: the account)
     A-->>T: JSON, as Ranger lets this user read it
     T->>T: shape, clean text, bound to MCP_MAX_RESULT_BYTES
     T->>G: audit line {request_id, tool, subject, atlas_user, entities, ok, ...}
