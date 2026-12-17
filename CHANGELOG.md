@@ -18,6 +18,16 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   `ATLAS_IMPERSONATION_CHECK_USER` (chart: `atlas.impersonationCheckUser`) is required in this
   mode and must not be the principal.
 
+### CI
+
+- The nightly watch also audits the locks of `main` (`scripts/audit.sh`, pip-audit, the same
+  script as CI) and scans the Debian and UBI 9 images of the latest release with Grype 0.122.1,
+  pinned by SHA-256 (high and critical, with a fix); it pulls them with the run's read-only
+  token, so private images are scanned too. Any failure of the night, integration included,
+  goes in one open issue labelled `watch`.
+- Every workflow runs its steps with `bash -eo pipefail`: a failure fails its step even when its
+  output goes through a pipe.
+
 ### Added
 
 - `describe_catalog_table` also takes `catalog` and `schema` with a bare table name, and answers

@@ -7,6 +7,10 @@ on:
 # Read-only by default; no job of the checks writes.
 permissions:
   contents: read
+# bash -eo pipefail for every step: a failure fails the step even when its output goes through a pipe.
+defaults:
+  run:
+    shell: bash
 jobs:
   versions:
     # The Python versions and image platforms, from scripts/lock.sh, the one place they are set.
@@ -71,9 +75,7 @@ jobs:
       - name: types (mypy)
         run: mypy akko_mcp_atlas
       - name: known vulnerabilities in the locked dependencies (pip-audit)
-        run: |
-          pip-audit --disable-pip --require-hashes -r requirements/image.txt -r requirements/build.txt \
-            -r requirements/release.txt -r requirements/dev.txt -r requirements/kerberos.txt
+        run: bash scripts/audit.sh
       - name: tests (100 % line and branch coverage)
         run: python -m pytest -q
       - name: sdist and wheel build and are valid

@@ -80,6 +80,14 @@ pin their base images by digest and their system packages by version. The releas
 [`.github/workflows/`](.github/workflows/), builds the images and the Helm chart
 ([`charts/akko-mcp-atlas`](charts/akko-mcp-atlas/)) and signs them.
 
+Every night, [`watch.yml`](.github/workflows/watch.yml) runs the live integration, audits the
+locks of `main` ([`scripts/audit.sh`](scripts/audit.sh), pip-audit) and scans the two images of
+the latest release with Grype (high and critical, with a fix). A failure is written in one open
+issue labelled `watch`; close it once the fix is merged or released. To ignore an advisory, add
+it to `scripts/audit.sh` with why the server is not exposed and a review date. To move Grype, set
+`GRYPE_VERSION` and `GRYPE_SHA256` together, from the line of
+`grype_<version>_linux_amd64.tar.gz` in that release's `checksums.txt`.
+
 ## Pull requests
 
 1. Fork, branch from `main` (`git checkout -b feat/my-change`).
