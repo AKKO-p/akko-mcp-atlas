@@ -91,6 +91,9 @@ RPC_ID_CHARS = 64
 # The version of the line's format, shared with akko-mcp-trino (whose 0.9 lines are version
 # 1, implicit): the same SIEM parsers read both servers' lines.
 AUDIT_VERSION = 2
+# The server every line comes from: a store that keeps the trails of several MCP servers (this
+# one and akko-mcp-trino, say) tells them apart by it.
+SERVER = "akko-mcp-atlas"
 # The most bytes a serialized line may take. Container runtimes split a log line past 16 KiB
 # (CRI, Docker's json-file), and a collector that is not told to join them keeps two halves.
 MAX_LINE_BYTES = 15000
@@ -367,6 +370,7 @@ CORE_FIELDS = frozenset(
         "instance",
         "seq",
         "transport",
+        "server",
         "line_cut",
         *LIFECYCLE_FIELDS,
     }
@@ -833,10 +837,14 @@ class LoggingAudit:
         return self._seq
 
     def _write(self, line: dict, seq: int) -> None:
-        """Stamp ``line`` with the version, the instance, ``seq`` and the transport, bound it
-        and log it; under the lock."""
+        """Stamp ``line`` with the version, the instance, ``seq``, the transport and the
+        server, bound it and log it; under the lock."""
         line.update(
-            audit_version=AUDIT_VERSION, instance=self.instance, seq=seq, transport=self.transport
+            audit_version=AUDIT_VERSION,
+            instance=self.instance,
+            seq=seq,
+            transport=self.transport,
+            server=SERVER,
         )
         line = bounded_line(line, self._max_bytes)
         self._log.info(_dumps(line), extra={"audit": line})

@@ -326,6 +326,25 @@ def test_table_types_are_deduplicated_and_never_empty():
         read_settings({**JWT, "ATLAS_TABLE_TYPES": " , "})
 
 
+@pytest.mark.parametrize(
+    ("value", "says"),
+    [
+        ("hive_table,hive table", "must name entity types"),
+        ("hive_table,1table", "must name entity types"),
+        ("hive_table,a/b", "must name entity types"),
+        ("x" * 256, "must name entity types"),
+        (",".join(f"t{i}" for i in range(9)), "more than 8 entity types"),
+    ],
+)
+def test_table_types_must_be_type_names_and_few(value, says):
+    """describe_catalog_table asks Atlas once for each type, in turn: a name that is no type
+    name, or more than 8 of them, refuses to start."""
+    with pytest.raises(ValueError, match=says):
+        read_settings({**JWT, "ATLAS_TABLE_TYPES": value})
+    eight = ",".join(f"t{i}" for i in range(8)) + ",iceberg.table-v2"
+    assert len(read_settings({**JWT, "ATLAS_TABLE_TYPES": eight[3:]}).table_types) == 8
+
+
 @pytest.mark.parametrize("value", ["abc", "0", "-1", "inf", "nan"])
 @pytest.mark.parametrize("name", ["ATLAS_TIMEOUT_SECONDS", "ATLAS_CONNECT_TIMEOUT_SECONDS"])
 def test_timeouts_must_be_positive_numbers(name, value):
