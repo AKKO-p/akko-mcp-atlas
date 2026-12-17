@@ -64,27 +64,27 @@ akko-mcp-trino définit un protocole `ContextProvider` (`akko_mcp_trino.context`
 | `fingerprint-audit` | Ajoute une empreinte du jeton à l'audit. | Facile à porter ; 0.2. |
 | `trino-tags` | Étiquettes client Trino. | Sans objet. |
 
-## 2. Ce qu'on reprend d'atlas-mcp (analyse précédente)
+## 2. Couverture et règles de sûreté
 
-On reprend :
+Ce dont un agent a besoin d'un catalogue fixe la couverture :
 
-- la **couverture fonctionnelle** : recherche basique et DSL, entité par GUID ou par attribut unique, lignage, glossaires et termes, types, relations, audit d'entité, version du serveur ;
-- les **besoins réels d'un agent** : trouver une table par son nom, lire sa description, ses colonnes, ses classifications, ses termes, son lignage.
+- **outils :** recherche basique et DSL, entité par GUID ou par attribut unique, lignage, glossaires et termes, types, relations, audit d'entité, version du serveur ;
+- **les questions d'un agent :** trouver une table par son nom, lire sa description, ses colonnes, ses classifications, ses termes et son lignage.
 
-On corrige tout ce que l'analyse a relevé :
+Chaque règle ci-dessous répond à un défaut qu'un serveur de catalogue ouvert aux agents ne doit pas avoir :
 
-| Défaut d'atlas-mcp | Réponse d'akko-mcp-atlas |
+| Règle | Comment akko-mcp-atlas la tient |
 |---|---|
-| Traversée de chemin (segments non validés ni encodés) | GUID validé par expression régulière ; tout segment encodé avec `quote(safe="")` |
-| Injection de paramètres via le GUID | Validation stricte, paramètres passés par `params=` seulement |
-| 3 essais sur toute réponse non-2xx (401 compris) | Aucun réessai sur 4xx ; bascule d'adresse sur 5xx ou transport seulement |
-| Outils d'écriture toujours exposés, sans annotations | Lecture seule ; `readOnlyHint`, `idempotentHint` et `openWorldHint` sur chaque outil |
-| Secrets en clair et masquage approximatif | Secrets en `_FILE`, jamais journalisés ni dans l'audit, empreinte de configuration sans secret |
-| Aucun monitoring | Audit, Prometheus, `/health`, `/ready`, OpenTelemetry |
-| Appels bloquants qui sérialisent les appels parallèles | httpx asynchrone, borne `ATLAS_MAX_CONCURRENT_REQUESTS` |
-| `limit`, `depth`, `guids` et réponses non bornés | Bornes configurables et réponse plafonnée en octets avec `truncated_reason` |
-| Outils de listage de types qui plantent (schéma faux) | Sorties structurées testées contre de vrais Atlas 2.1 et 2.3 |
-| Schémas `anyOf` gênants pour Mistral | Paramètres simples (chaînes, entiers, énumérations), sans `anyOf` |
+| Aucune valeur ne sort de son chemin | GUID validé par expression régulière ; tout segment encodé avec `quote(safe="")` |
+| Aucun paramètre n'est injecté par une valeur | Validation stricte, paramètres passés par `params=` seulement |
+| Un refus n'est jamais renvoyé | Aucun réessai sur 4xx ; bascule d'adresse sur 5xx ou transport seulement |
+| Rien n'écrit | Lecture seule ; `readOnlyHint`, `idempotentHint` et `openWorldHint` sur chaque outil |
+| Aucun secret n'atteint un journal | Secrets en `_FILE`, jamais journalisés ni dans l'audit, empreinte de configuration sans secret |
+| Tout est observé | Audit, Prometheus, `/health`, `/ready`, OpenTelemetry |
+| Les appels parallèles ne sont pas sérialisés | httpx asynchrone, borne `ATLAS_MAX_CONCURRENT_REQUESTS` |
+| Toute liste et toute réponse sont bornées | Bornes configurables et réponse plafonnée en octets avec `truncated_reason` |
+| Chaque réponse a une forme testée | Sorties structurées testées contre Atlas 2.1 et 2.3 |
+| Tout modèle peut appeler les outils | Paramètres simples (chaînes, entiers, énumérations), sans `anyOf` |
 
 ## 3. Architecture d'akko-mcp-atlas 0.1.0
 

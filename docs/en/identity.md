@@ -115,6 +115,14 @@ atlas.proxyuser.mcp-atlas.users=*
 atlas.proxyuser.mcp-atlas.groups=analysts
 ```
 
+`hosts` is matched against the address Atlas sees the request come from, and that is rarely the
+pod's. On Kubernetes or OpenShift, a request that leaves the cluster usually carries the address
+of the node the pod runs on (source NAT), or the cluster's egress address when an egress IP or an
+egress gateway is set; a proxy or Knox in between shows its own address. Ask the network team
+which address leaves the cluster, or read it in Atlas's access log after one request, and list
+that address (all the nodes' addresses when there is no egress IP). A `doAs` refused only from
+some pods is a node missing from `hosts`.
+
 Narrow `hosts` to the addresses the server runs from, and `users` or `groups` to the users the
 agents may act for. Atlas honours `doAs` only on a request authenticated with Kerberos, as its
 code reads; verify on your target cluster that a request as the server's principal with
