@@ -65,8 +65,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   A Knox topology in between, which serves every request as another account, refuses the start
   instead of granting every caller that account's rights unseen. `--check --strict` runs the same
   check. An Atlas that does not answer (a restart, an outage) does not stop the start: the
-  server starts not ready (`/ready`: `atlas_unreachable`, then `atlas_doas_unchecked`), and no call acts as its caller
-  until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
+  server starts not ready (`/ready`: `atlas_unreachable`, then `atlas_doas_unchecked`), and no
+  call acts as its caller until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
   `ATLAS_IMPERSONATION_CHECK_USER` (chart: `atlas.impersonationCheckUser`) is required in this
   mode and must not be the principal.
 
