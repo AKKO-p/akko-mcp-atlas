@@ -133,7 +133,12 @@ démarrage, et dans `--check --strict`, le serveur demande `GET /api/atlas/admin
 - cet utilisateur : le serveur démarre ;
 - le compte du serveur, ou tout autre utilisateur : il refuse de démarrer, et dit lequel des deux ;
 - un `403` : il refuse de démarrer, et désigne la règle d'utilisateur proxy (`hosts` doit contenir
-  l'adresse d'où Atlas voit venir les requêtes : celle du nœud ou de sortie, pas celle du pod).
+  l'adresse d'où Atlas voit venir les requêtes : celle du nœud ou de sortie, pas celle du pod) ;
+- pas de réponse (Atlas redémarre, ou est en panne) : il démarre, mais n'est pas prêt. `/ready`
+  répond `atlas_doas_unchecked` et redemande à chaque sonde ; un appel qui agit au nom de son
+  appelant est refusé sans être envoyé, et redemande aussi. Dès qu'Atlas a servi le contrôle, le
+  serveur sert ; si Atlas le refuse alors, `/ready` reste à `atlas_doas_refused` et le journal
+  dit pourquoi.
 
 C'est décisif derrière Knox. Une topologie Knox authentifie le serveur, puis envoie sa propre
 requête à Atlas, avec son propre `doAs` ou aucun : Atlas sert alors chaque requête au nom de
