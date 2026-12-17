@@ -73,7 +73,7 @@ kubectl rollout status deployment/mcp-atlas-akko-mcp-atlas
 
 ### `impersonation`: the server's Kerberos account and `doAs`
 
-Atlas honours `doAs` for a proxy user (`atlas.proxyusers` in `atlas-application.properties`)
+Atlas honours `doAs` for a proxy user (`atlas.proxyuser.<name>.*` in `atlas-application.properties`)
 that authenticates with Kerberos. The keytab and the realm's `krb5.conf` come from a Secret and a
 ConfigMap:
 
@@ -86,6 +86,7 @@ kubectl create configmap krb5-conf --from-file=krb5.conf=/etc/krb5.conf
 atlas:
   urls: [https://atlas-1.example.internal:21443, https://atlas-2.example.internal:21443]
   identityMode: impersonation
+  impersonationCheckUser: mcp-atlas-check
   kerberos:
     principal: mcp-atlas@EXAMPLE.ORG
     keytabSecret: {name: mcp-atlas-keytab}
@@ -116,6 +117,7 @@ Every value is commented in [values.yaml](values.yaml); the main ones:
 | `existingSecret.keys.atlasPassword` | `ATLAS_PASSWORD_FILE` | `atlas-password` |
 | `existingSecret.keys.knoxToken` | `ATLAS_KNOX_TOKEN_FILE` | `knox-token` |
 | `existingSecret.keys.tokenExchangeClientSecret` | `ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE` | `token-exchange-client-secret` |
+| `atlas.impersonationCheckUser` | `ATLAS_IMPERSONATION_CHECK_USER` (`impersonation`, required) | |
 | `atlas.kerberos.principal` | `ATLAS_PRINCIPAL` | |
 | `atlas.kerberos.keytabSecret` | `ATLAS_KEYTAB` (mounted file) | |
 | `atlas.kerberos.spn` | `ATLAS_SPN` | `HTTP@<host>` |

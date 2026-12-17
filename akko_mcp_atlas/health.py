@@ -66,6 +66,8 @@ READINESS_CODES = (
     "atlas_timeout",
     "atlas_unreachable",
     "atlas_error",
+    "atlas_doas_unchecked",
+    "atlas_doas_refused",
 )
 
 

@@ -81,29 +81,29 @@ base for our project:
 | `fingerprint-audit` | Adds a fingerprint of the token to the audit. | Easy to port; 0.2. |
 | `trino-tags` | Trino client tags. | Not applicable. |
 
-## 2. What is taken from atlas-mcp (previous analysis)
+## 2. Coverage and safety rules
 
-We take:
+What an agent needs from a catalogue sets the coverage:
 
-- the **functional coverage**: basic and DSL search, entity by GUID or by unique attribute,
-  lineage, glossaries and terms, types, relationships, entity audit, server version;
-- the **real needs of an agent**: find a table by its name, read its description, its columns,
-  its classifications, its terms, its lineage.
+- **tools:** basic and DSL search, entity by GUID or by unique attribute, lineage, glossaries
+  and terms, types, relationships, entity audit, server version;
+- **the questions an agent asks:** find a table by its name, read its description, its columns,
+  its classifications, its terms and its lineage.
 
-We fix everything the analysis found:
+Each rule below answers a fault that a catalogue server reached by agents must not have:
 
-| Flaw of atlas-mcp | Answer of akko-mcp-atlas |
+| Rule | How akko-mcp-atlas holds it |
 |---|---|
-| Path traversal (segments neither validated nor encoded) | GUID validated by a regular expression; every segment encoded with `quote(safe="")` |
-| Parameter injection through the GUID | Strict validation, parameters passed through `params=` only |
-| 3 attempts on any non-2xx answer (401 included) | No retry on 4xx; address failover on 5xx or transport only |
-| Write tools always exposed, without annotations | Read-only; `readOnlyHint`, `idempotentHint` and `openWorldHint` on every tool |
-| Secrets in clear and approximate masking | Secrets in `_FILE`, never logged nor in the audit, configuration fingerprint without secrets |
-| No monitoring | Audit, Prometheus, `/health`, `/ready`, OpenTelemetry |
-| Blocking calls that serialise parallel calls | Asynchronous httpx, `ATLAS_MAX_CONCURRENT_REQUESTS` bound |
-| Unbounded `limit`, `depth`, `guids` and answers | Configurable bounds and an answer capped in bytes with `truncated_reason` |
-| Type listing tools that crash (wrong schema) | Structured outputs tested against real Atlas 2.1 and 2.3 |
-| `anyOf` schemas that trouble Mistral | Simple parameters (strings, integers, enumerations), without `anyOf` |
+| No value climbs out of its path | GUID validated by a regular expression; every segment encoded with `quote(safe="")` |
+| No parameter is injected through a value | Strict validation, parameters passed through `params=` only |
+| A refusal is never sent again | No retry on 4xx; address failover on 5xx or transport only |
+| Nothing writes | Read-only; `readOnlyHint`, `idempotentHint` and `openWorldHint` on every tool |
+| No secret reaches a log | Secrets in `_FILE`, never logged nor in the audit, configuration fingerprint without secrets |
+| Everything is observed | Audit, Prometheus, `/health`, `/ready`, OpenTelemetry |
+| Parallel calls are not serialised | Asynchronous httpx, `ATLAS_MAX_CONCURRENT_REQUESTS` bound |
+| Every list and answer is bounded | Configurable bounds and an answer capped in bytes with `truncated_reason` |
+| Every answer has a tested shape | Structured outputs tested against Atlas 2.1 and 2.3 |
+| Every model can call the tools | Simple parameters (strings, integers, enumerations), without `anyOf` |
 
 ## 3. Architecture of akko-mcp-atlas 0.1.0
 

@@ -63,11 +63,15 @@ def _default_mcp_factory(
 
 def instructions_for(config: Config, settings: Optional[AtlasSettings] = None) -> str:
     """What the server tells every MCP host at initialization: the warnings of its
-    configuration (see ``Config.warnings``) and of its Atlas connection
+    configuration (see ``Config.warnings``, without the name of the service account) and of
+    its Atlas connection
     (``AtlasSettings.warnings``), and the built-in tools it exposes when the administrator
     chose fewer than all of them; nothing otherwise."""
     parts = []
-    warnings = [*config.warnings(), *(settings.warnings() if settings is not None else [])]
+    warnings = [
+        *config.warnings(for_hosts=True),
+        *(settings.warnings() if settings is not None else []),
+    ]
     if warnings:
         parts.append(
             "WARNING, set by the administrator of this server: " + "; ".join(warnings) + "."

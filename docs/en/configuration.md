@@ -43,7 +43,7 @@ The rules of each identity mode, checked at start:
 | Mode | Takes | Refuses |
 |---|---|---|
 | `jwt` | the `ATLAS_TOKEN_EXCHANGE_*` settings below | `ATLAS_AUTH`, every account setting (`ATLAS_USER`, `ATLAS_PASSWORD*`, `ATLAS_KNOX_TOKEN*`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, `ATLAS_SPN`), and any `http` address to another host |
-| `impersonation` | `ATLAS_AUTH=kerberos`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, optionally `ATLAS_SPN` | another `ATLAS_AUTH`, a user, a password or a token, and any `http` address to another host |
+| `impersonation` | `ATLAS_AUTH=kerberos`, `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB`, `ATLAS_IMPERSONATION_CHECK_USER` (a user the proxy-user rule allows, other than the principal: the server starts only when Atlas serves `admin/session` with `doAs=<it>` as that user), optionally `ATLAS_SPN` | another `ATLAS_AUTH`, a user, a password or a token, and any `http` address to another host |
 | `service` | one account: `ATLAS_USER` and `ATLAS_PASSWORD` (or its file), `ATLAS_KNOX_TOKEN` (or its file), or `ATLAS_AUTH=kerberos` with its principal and keytab | no account, an account half given (a user without a password), a password or a Knox token over `http` to another host. Kerberos over `http` starts, with a warning |
 
 `http` to a loopback address (`localhost`, `127.0.0.0/8`, `::1`) never leaves the host and is
@@ -77,7 +77,7 @@ before it expires, for 1024 callers at most.
 | `MCP_OIDC_ISSUER` | the issuer a token must carry (`iss`) | none (required when authentication is enabled) |
 | `MCP_OIDC_AUDIENCE` | the audience a token must carry: the one the identity provider gives tokens issued for this server (RFC 8707); never Atlas's | none (this or `MCP_RESOURCE_URL` is required when authentication is enabled) |
 | `MCP_RESOURCE_URL` | this server's canonical URL, such as `https://mcp.example.com/mcp`. It is accepted as an audience, and named in the protected resource metadata the server then publishes (RFC 9728) and in the challenge of a `401` | none |
-| `MCP_JWT_LEEWAY_SECONDS` | tolerance on `exp`, `nbf` and `iat` for clock drift between the issuer and this server | `30` |
+| `MCP_JWT_LEEWAY_SECONDS` | tolerance on `exp`, `nbf` and `iat` for clock drift between the issuer and this server, 0 to 300 | `30` |
 | `MCP_JWKS_TIMEOUT_SECONDS` | the most seconds one read of the JWKS may take in all, above 0 | `5` |
 | `MCP_JWKS_CACHE_SECONDS` | how long the keys read from the JWKS are kept, at least `MCP_JWKS_MIN_REFRESH_SECONDS` | `300` |
 | `MCP_JWKS_MIN_REFRESH_SECONDS` | the shortest interval between two reads of the JWKS, a failed read included, 1 or more | `30` |
@@ -134,7 +134,7 @@ that means with several replicas.
 |---|---|---|
 | `MCP_CALL_TIMEOUT_SECONDS` | time budget of one tool call, every Atlas request and token exchange of the call included, counted from the call's arrival. Past it, no request starts, those in flight are cancelled and the agent gets a `time_budget` error. `0` sets no budget, and is warned of | `60` |
 | `MCP_MAX_CONCURRENT_CALLS` | tool calls one process runs at once, from 1 to 1024. Past them, a call is refused `busy` at once, never queued | `32` |
-| `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` | how many of those calls one caller may run at once, up to 1024, `0` for no limit of its own. Past it, only that caller is refused `busy`, and the audit says `caller_busy` | `0` |
+| `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` | how many of those calls one caller may run at once, up to 1024, `0` for no limit of its own. Past it, only that caller is refused `busy`, and the audit says `caller_busy`. The default keeps one agent that fans out its calls from taking every slot of the pod | `4` |
 | `MCP_RATE_LIMIT_CALLER_PER_MINUTE` | calls a minute each caller may make, `0` for no limit. The caller is the verified subject; without one, in `service` mode, every call counts as the service account, and otherwise as one shared caller | `600` |
 | `MCP_RATE_LIMIT_CALLER_BURST` | calls a caller may make at once before the rate applies, from 1 to 1000000 | `60` |
 | `MCP_RATE_LIMIT_CLIENT_PER_MINUTE` | calls a minute each client application may make, whoever its user, `0` for no limit. The application is the verified `client_id` of the token (`MCP_JWT_CLIENT_CLAIMS`) | `0` |
