@@ -90,4 +90,6 @@ def test_a_rotated_secret_is_tried_at_once(caplog):
 def test_the_default_guard_reads_no_file_and_hears_nobody():
     guard = AccountGuard()
     guard.refused(401)
-    assert 0 < guard.held() <= 60.0
+    # (now + 60) - now may round a hair above 60 when the clock did not move (Windows ticks
+    # every ~15 ms): the bound allows for it.
+    assert 0 < guard.held() <= FIRST_HOLD_SECONDS + 1e-6
