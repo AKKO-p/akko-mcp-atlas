@@ -4,7 +4,9 @@ The client sends nothing but ``GET``: no tool of this server can change Atlas, w
 its arguments. It never reads the environment (``trust_env=False``: no implicit proxy, no
 netrc), goes through ``ATLAS_PROXY`` only when it is set, and checks certificates against
 ``ATLAS_CA_BUNDLE`` when it is set. It sends ``X-XSRF-HEADER`` and a library ``User-Agent``
-(Atlas's CSRF filter aims at browsers). It keeps no cookie: an Atlas session
+(Atlas's CSRF filter aims at browsers), and the call's request id as ``X-Request-Id``, the
+one its audit line holds: a proxy in front of Atlas (Knox, an ingress, a service mesh) that logs
+the header joins its own log to that line. It keeps no cookie: an Atlas session
 (``ATLASSESSIONID``) names one user, and Atlas would serve the next caller as the user of
 the session, whatever its token or its ``doAs``.
 
@@ -70,7 +72,7 @@ from urllib.parse import quote, unquote
 import httpx
 
 from .. import __version__
-from ..audit import current_call, time_allowed
+from ..audit import REQUEST_ID_HEADER, current_call, current_request_id, time_allowed
 from .account import HELD, AccountGuard, proves_account
 from .errors import (
     AtlasAnswerTooLarge,
@@ -484,6 +486,9 @@ class AtlasClient:
         call = current_call()
         if call is not None:  # counted in its audit line, sent or not
             call.atlas_requests += 1
+        request_id = current_request_id()
+        if request_id:  # the edge's, checked by the door (a short token), or a fresh one
+            request.headers[REQUEST_ID_HEADER] = request_id
         if credentials.bearer:
             request.headers["Authorization"] = f"Bearer {credentials.bearer}"
         if self._kerberos is not None:
