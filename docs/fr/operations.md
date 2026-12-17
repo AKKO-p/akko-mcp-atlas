@@ -167,7 +167,10 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
 - `/ready` demande `GET /api/atlas/admin/status` à chaque adresse d'`ATLAS_URL` tour à tour, avec
   le compte du serveur quand il a un mot de passe ou un jeton Knox (mode `service`), sans
   identifiants sinon. `ACTIVE` est prêt ; `PASSIVE` (le serveur de secours d'une paire en haute
-  disponibilité) envoie la sonde à l'adresse suivante. Une adresse qui demande des identifiants
+  disponibilité) envoie la sonde à l'adresse suivante. Avec un compte, une adresse `ACTIVE` est
+  aussi interrogée sur `GET /api/atlas/admin/version` : beaucoup de serveurs Atlas répondent au
+  statut sans identifiants, la version les exige, si bien qu'un mauvais mot de passe fait échouer
+  `/ready` avec `atlas_auth_failed`. Une adresse qui demande des identifiants
   que le serveur n'envoie pas (Knox devant le mode `jwt`, un défi Kerberos) est joignable, et
   tenue pour prête : la sonde ne peut pas faire plus sans appelant. La sonde tourne dans un thread
   à elle, une à la fois, attendue `MCP_READY_TIMEOUT_SECONDS` (3) au plus ; un échec est gardé
@@ -179,7 +182,7 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
   |---|---|
   | `atlas_passive` | toutes les adresses ont répondu, aucune comme `ACTIVE` |
   | `atlas_unavailable` | une réponse autre que 200, ou sans statut |
-  | `atlas_auth_failed` | Atlas a refusé le compte de service (401 ou 403) |
+  | `atlas_auth_failed` | Atlas a refusé le compte de service (401 ou 403), ou le compte est retenu après un 401 |
   | `atlas_tls_failed` | la négociation TLS a échoué (certificat, fichier d'autorités) |
   | `atlas_timeout` | aucune réponse en `MCP_READY_TIMEOUT_SECONDS` |
   | `atlas_unreachable` | un nom qui ne se résout pas, une connexion refusée |
@@ -188,6 +191,22 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
 
   L'exception va au journal du serveur une fois à chaque changement de raison, tout comme le
   retour à l'état prêt.
+
+  **Un compte refusé est retenu.** Un mauvais mot de passe renvoyé par chaque sonde et chaque
+  appel d'outil verrouillerait le compte dans l'annuaire derrière Atlas (une politique de
+  verrouillage LDAP ou Active Directory compte les authentifications échouées). Après un `401` à
+  une requête envoyée avec le compte du serveur (Basic ou un jeton Knox), le serveur n'envoie plus
+  rien avec ce compte : 60 secondes la première fois, puis deux fois plus après chaque nouveau
+  refus, jusqu'à 15 minutes. Les outils répondent `refused` sans interroger Atlas, `/ready` répond
+  `atlas_auth_failed` et `mcp_atlas_account_held` vaut 1. À la fin de la retenue, une seule
+  requête essaie le compte (elle attend `ATLAS_TIMEOUT_SECONDS` au plus) ; une réponse servie par
+  Atlas le libère. Un changement du fichier du secret (`ATLAS_PASSWORD_FILE`,
+  `ATLAS_KNOX_TOKEN_FILE`, un Secret Kubernetes renouvelé) le libère aussitôt : un mot de passe
+  corrigé est essayé sans attendre. Un secret donné dans une variable simple ne change qu'au
+  redémarrage. Le journal le dit une fois, en `ERROR` : `atlas refused the server's account (401):
+  check ATLAS_USER and its password, or the Knox token`. Un `403` ne retient pas le compte : Atlas
+  l'a authentifié et refuse un objet ou le `doAs` d'un appelant. Kerberos et le mode `jwt` n'ont
+  pas de tel compte à retenir.
 - `/metrics` expose, au format Prometheus :
 
   | Métrique | Étiquettes | Ce qu'elle compte |
@@ -203,6 +222,7 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
   | `mcp_atlas_tool_calls_in_flight` | | appels d'outils en cours dans le processus |
   | `mcp_atlas_request_refusals_total` | `reason` | requêtes refusées avant qu'un outil s'exécute, par la raison de leur ligne d'audit, `request_header_timeout` compris |
   | `mcp_atlas_ready_checks_total` | `result` | sondes de disponibilité, `ready` ou le code |
+  | `mcp_atlas_account_held` | | 1 tant que le compte du serveur est retenu après un 401, 0 sinon |
   | `mcp_atlas_jwks_fetches_total` | `result` : `ok`, `failed` | lectures du JWKS |
   | `mcp_atlas_jwks_up` | | 0 après une lecture échouée du JWKS, 1 après une bonne |
   | `mcp_atlas_trace_context_invalid_total` | | valeurs de `traceparent` ignorées car non valides |

@@ -104,6 +104,15 @@ def test_atlas_is_reachable_or_says_why_not(monkeypatch):
     monkeypatch.setattr(main_module, "ping_atlas", down)
     assert _atlas_reachable(settings(), 3.0) == "UNREACHABLE: atlas_unreachable"
 
+    def wrong_password(s, t):
+        raise NotReady("atlas_auth_failed", "atlas refused the account (401)")
+
+    monkeypatch.setattr(main_module, "ping_atlas", wrong_password)
+    assert _atlas_reachable(settings(), 3.0) == (
+        "UNREACHABLE: atlas_auth_failed (Atlas refused the server's account: check ATLAS_USER "
+        "and its password, or the Knox token)"
+    )
+
 
 # check_config
 
