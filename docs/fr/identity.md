@@ -104,6 +104,7 @@ export ATLAS_IDENTITY_MODE=impersonation
 export ATLAS_AUTH=kerberos
 export ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM
 export ATLAS_KEYTAB=/etc/security/keytabs/mcp-atlas.keytab
+export ATLAS_IMPERSONATION_CHECK_USER=mcp-atlas-check
 export ATLAS_URL=https://atlas.example.com:21443
 ```
 
@@ -131,6 +132,28 @@ au nom desquels les agents peuvent agir. Atlas n'honore `doAs` que sur une requ�
 par Kerberos, d'après son code ; vérifiez sur votre cluster cible qu'une requête sous le principal
 du serveur avec `doAs=<un utilisateur>` est servie au nom de cet utilisateur (l'audit d'une entité,
 ou celui de Ranger, le nomme), et qu'un `doAs` hors de la règle est refusé.
+
+**Le serveur vérifie que `doAs` atteint Atlas avant de servir.** Donnez à
+`ATLAS_IMPERSONATION_CHECK_USER` un utilisateur que la règle d'utilisateur proxy autorise, autre
+que le principal (un compte réservé à ce contrôle, sans droit dans Ranger, est le plus sûr). Au
+démarrage, et dans `--check --strict`, le serveur demande `GET /api/atlas/admin/session` avec
+`doAs=<cet utilisateur>` et lit le `userName` qu'Atlas répond :
+
+- cet utilisateur : le serveur démarre ;
+- le compte du serveur, ou tout autre utilisateur : il refuse de démarrer, et dit lequel des deux ;
+- un `403` : il refuse de démarrer, et désigne la règle d'utilisateur proxy (`hosts` doit contenir
+  l'adresse d'où Atlas voit venir les requêtes : celle du nœud ou de sortie, pas celle du pod) ;
+- pas de réponse (Atlas redémarre, ou est en panne) : il démarre, mais n'est pas prêt. `/ready`
+  répond `atlas_doas_unchecked` et redemande à chaque sonde ; un appel qui agit au nom de son
+  appelant est refusé sans être envoyé, et redemande aussi. Dès qu'Atlas a servi le contrôle, le
+  serveur sert ; si Atlas le refuse alors, `/ready` reste à `atlas_doas_refused` et le journal
+  dit pourquoi.
+
+C'est décisif derrière Knox. Une topologie Knox authentifie le serveur, puis envoie sa propre
+requête à Atlas, avec son propre `doAs` ou aucun : Atlas sert alors chaque requête au nom de
+l'utilisateur de Knox ou du compte du serveur, jamais de l'appelant, et Ranger accorde à chaque
+appelant ce que ce compte peut lire. Dans ce mode, pointez `ATLAS_URL` sur Atlas lui-même, ou
+passez par Knox en mode `jwt`.
 
 La négociation est SPNEGO, avec `pyspnego` (l'extra `kerberos`, présent dans l'image de
 conteneur). Chaque négociation charge le keytab dans un cache à elle en mémoire et demande un
