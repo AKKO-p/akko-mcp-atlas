@@ -210,6 +210,24 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
   check ATLAS_USER and its password, or the Knox token`. Un `403` ne retient pas le compte : Atlas
   l'a authentifié et refuse un objet ou le `doAs` d'un appelant. Kerberos et le mode `jwt` n'ont
   pas de tel compte à retenir.
+
+  **Prêt ne veut pas dire servi.** Deux cas laissent `/ready` prêt alors que les outils
+  échouent ; ils ont été vus derrière une passerelle Knox devant un Atlas 2.1 livré dans une
+  distribution Hadoop :
+
+  - mode `jwt` derrière Knox : la sonde n'envoie pas d'identifiants, Knox répond `401` avant de
+    joindre Atlas, et un `401` est pris pour joignable. Atlas arrêté, ou hors de portée de Knox,
+    reste prêt ; les appels d'outils répondent `unavailable`.
+  - un compte de service qu'Atlas authentifie mais refuse (`403` sur les entités, aucun rôle
+    dans sa politique d'autorisation) : le statut et la version répondent `200`, le compte n'est
+    pas retenu, et les appels d'outils répondent `permission`.
+
+  `/ready` dit que le chemin vers Atlas répond, pas que les appels réussissent. Pour voir ces
+  cas, surveillez `mcp_atlas_requests_total` avec `outcome="unavailable"` et
+  `outcome="refused"` face à `outcome="ok"`, et `mcp_atlas_tool_calls_total{outcome="error"}` ;
+  appel par appel, les lignes d'audit `tool_call` avec `"ok": false` et `error` à
+  `AtlasUnavailable` (le genre `unavailable` que l'outil répond), `AtlasRefused` ou un code
+  d'Atlas `ATLAS-403-...` (le genre `permission`). Alertez sur leur hausse, pas sur `/ready` seul.
 - `/metrics` expose, au format Prometheus :
 
   | Métrique | Étiquettes | Ce qu'elle compte |
