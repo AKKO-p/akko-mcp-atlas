@@ -16,6 +16,18 @@ existingSecret:
 server:
   logFormat: json
   auditRequired: true
+# The call limits, set explicitly (README, "Call limits"). Each one is per pod: with up to 6
+# replicas a caller may reach 6 times them, so a quota for the whole service, per verified
+# subject, belongs to the gateway in front. 32 calls at once, 4 of them for one caller: at least
+# 8 callers at once on each pod; twice atlas.maxConcurrentRequests (16).
+limits:
+  callTimeoutSeconds: 60
+  maxConcurrentCalls: 32
+  maxConcurrentCallsPerCaller: 4
+  rateLimitCallerPerMinute: 600
+  rateLimitCallerBurst: 60
+  rateLimitClientPerMinute: 0     # off: every user of one desktop host may share its client_id
+  rateLimitClientBurst: 600
 autoscaling:
   enabled: true
   minReplicas: 2

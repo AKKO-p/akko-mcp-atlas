@@ -30,7 +30,9 @@ Every tool call, a plugin's included, goes through one `CallGate`, in this order
 `CallGate.cancel_all` stops those of every call in flight, for a server that stops.
 
 A refusal answers an MCP tool error (``isError: true``) whose text is the JSON every error of
-the tools has, ``{"error", "kind", "hint"}``, plus ``retry_after_seconds`` for a rate limit. The
+the tools has, ``{"error", "kind", "hint"}``, plus ``retry_after_seconds``: for a rate limit, the
+seconds until one more call passes; for ``busy`` and ``caller_busy``, `BUSY_RETRY_SECONDS`, a
+fixed pause (when a slot frees is not known in advance: it frees as a call ends). The
 tool layer writes its audit line (``event: refused``); the gate counts it in
 ``mcp_atlas_request_refusals_total`` by its reason, ``busy``, ``caller_busy`` or
 ``rate_limited``.
@@ -61,6 +63,12 @@ from .log_writer import AuditGuard
 GRACE_SECONDS = 0.5
 # The reason, in the audit and in the metric, of a call past its caller's share of the slots.
 CALLER_BUSY = "caller_busy"
+# The pause a ``busy`` or ``caller_busy`` refusal asks for. When a slot frees is not known: it
+# frees as a call in flight ends, and most read calls end within a second or two, while the
+# longest may run up to its budget. A short fixed pause lets an agent back off without stalling;
+# one derived from the budget (60 s) would make every agent wait far longer than a slot takes to
+# free. Agents should add jitter and back off further on a second refusal.
+BUSY_RETRY_SECONDS = 2
 # How often the buckets come back to full are forgotten: a full bucket is one never used.
 PRUNE_SECONDS = 60.0
 
@@ -69,7 +77,8 @@ PRUNE_SECONDS = 60.0
 class Refusal:
     """A call refused before its tool ran: ``reason`` (``busy``, ``caller_busy``,
     ``rate_limited``, ``audit_unavailable``), what the agent reads, the seconds until a call
-    would pass, for a rate limit, and the ``kind`` of the error when it is not the reason."""
+    may pass (the bucket's wait for a rate limit, `BUSY_RETRY_SECONDS` for ``busy`` and
+    ``caller_busy``), and the ``kind`` of the error when it is not the reason."""
 
     reason: str
     message: str
@@ -267,7 +276,8 @@ class CallGate:
                 return Refusal(
                     BUSY,
                     f"{self._max} tool calls already run on this server",
-                    "Call again in a few seconds.",
+                    f"Call again in {BUSY_RETRY_SECONDS} s or more.",
+                    BUSY_RETRY_SECONDS,
                 )
             mine = self._running_by.get(caller, 0)
             if 0 < self._max_per_caller <= mine:
@@ -275,7 +285,9 @@ class CallGate:
                     CALLER_BUSY,
                     f"{mine} of your tool calls already run on this server, the most one "
                     "caller may run at once",
-                    "Wait for one of them to end, then call again.",
+                    "Wait for one of them to end, then call again "
+                    f"(in {BUSY_RETRY_SECONDS} s or more).",
+                    BUSY_RETRY_SECONDS,
                     kind=BUSY,
                 )
             if self._callers.enabled:

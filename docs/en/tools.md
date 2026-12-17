@@ -389,7 +389,7 @@ The `kind` says what an agent can do:
 | `too_large` | Atlas answered more than `ATLAS_MAX_RESPONSE_BYTES` for one request, or the answer does not fit `MCP_MAX_RESULT_BYTES` even cut down | narrow the request |
 | `time_budget` | the call ran out of `MCP_CALL_TIMEOUT_SECONDS` | narrow, or try again |
 | `unavailable` | no address of `ATLAS_URL` answered, a 5xx, a page that is not JSON, the identity provider out of reach for the token exchange | try again later |
-| `busy` | the server, or this caller, already runs as many calls as it may (with `hint`) | try again later |
+| `busy` | the server, or this caller, already runs as many calls as it may (with `hint` and `retry_after_seconds`, a fixed 2 s) | wait that long, with jitter, longer on a second refusal |
 | `rate_limited` | the caller or its application passed its rate (with `hint` and `retry_after_seconds`) | wait that long |
 | `audit_unavailable` | `MCP_AUDIT_REQUIRED=true` and the audit cannot be written | try again later |
 | `other` | anything else; the message names only the type of the failure | report it with the request id |

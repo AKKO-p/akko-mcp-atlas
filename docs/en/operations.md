@@ -21,8 +21,8 @@ An extension's guards add their own reasons, and its documents and challenges ta
 over the core's. Every reason the audit writes is in [Audit](audit.md#a-refused-request).
 
 A tool call the server's limits refuse is answered within MCP, as a tool error (`isError: true`)
-whose text is `{"error", "kind", "hint"}`: `busy`, or `rate_limited` with
-`retry_after_seconds`.
+whose text is `{"error", "kind", "hint", "retry_after_seconds"}`: `busy` (2 s, a fixed pause)
+or `rate_limited` (the time until one more call passes).
 
 ## Warnings
 
