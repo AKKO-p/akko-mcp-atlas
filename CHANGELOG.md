@@ -21,6 +21,31 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   the gateway, keyed on the verified subject, with an Envoy 1.40 example.
   `ci/production-values.yaml` sets every call limit explicitly.
 
+### Audit
+
+- `X-Request-Id` is taken only from a peer listed in `MCP_TRUSTED_PROXIES`, the rule
+  `traceparent` already followed; from any other peer the server generates the id. The id goes
+  into the audit line and now to Atlas: a client that is no trusted proxy never chooses it.
+  Behind a gateway that sets the header, list the gateway in `MCP_TRUSTED_PROXIES` to keep its
+  id.
+- A tool call the MCP SDK answers without running a tool of this server now leaves its audit
+  line too: a `refused` line, `unknown_tool` for a name the server does not serve (a tool left
+  out by `MCP_TOOLS` or `MCP_EXCLUDE_TOOLS` included), `invalid_arguments` for arguments the
+  tool's input schema refuses, `cancelled` for a call cancelled before its tool ran. Until now
+  such a call left no line and no metric, so a probe of tool names or argument shapes left no
+  trace. Each one counts in `mcp_atlas_request_refusals_total{reason}`.
+- A `refused` line of a tool call (the server's limits, and the reasons above) now names its
+  request as a `tool_call` line does: `mcp_client`, `identity_mode`, `protocol_version`,
+  `rpc_id`, `mcp_session`, `trace_id`, `parent_span_id`, `trace_origin` and `token_id`, so that a
+  refusal joins the client's trace and JSON-RPC id. The line that counts refusals names none of
+  them. The schema requires them on a refused line that names a `tool`, and declares `tool` at
+  most 128 characters.
+- Every request to Atlas carries the call's request id as `X-Request-Id`, the one its audit line
+  holds: a proxy in front of Atlas that logs the header joins its log to the line.
+- The audit guide says what `atlas_user` is in the `jwt` mode (the caller's subject, whose token
+  was exchanged; Atlas reads the user from the exchanged token) and that Atlas, Ranger and Knox
+  see the server's address, never the caller's.
+
 ### Security (impersonation)
 
 - In the `impersonation` mode the server starts only when Atlas honours its `doAs`: it asks

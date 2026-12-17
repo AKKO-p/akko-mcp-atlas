@@ -211,9 +211,11 @@ def session_owner(principal: Principal) -> AuthenticatedUser:
     )
 
 
-def _request_id(sent: str | None) -> str:
-    """The edge's id when it is a plain token, a fresh one otherwise."""
-    return sent if sent and _REQUEST_ID_RE.match(sent) else uuid.uuid4().hex
+def _request_id(sent: str | None, from_proxy: bool) -> str:
+    """The edge's id when a trusted proxy sent it and it is a plain token, a fresh one
+    otherwise: the id goes into the audit line and to Atlas, so a client that is not a trusted
+    proxy never chooses it (the same rule as for ``traceparent``)."""
+    return sent if from_proxy and sent and _REQUEST_ID_RE.match(sent) else uuid.uuid4().hex
 
 
 class AuthIdentityMiddleware:
@@ -261,7 +263,7 @@ class AuthIdentityMiddleware:
             await JSONResponse(document)(scope, receive, send)
             return
         headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        request_id = _request_id(headers.get(REQUEST_ID_HEADER))
+        request_id = _request_id(headers.get(REQUEST_ID_HEADER), self._from_proxy(scope))
         send = _echoing(send, request_id)
         rid_token = set_current_request_id(request_id)
         ip_token = set_current_client_ip(client_address(scope, self._proxies))
@@ -275,12 +277,16 @@ class AuthIdentityMiddleware:
             reset_current_client_ip(ip_token)
             reset_current_request_id(rid_token)
 
+    def _from_proxy(self, scope: Mapping[str, Any]) -> bool:
+        """Whether the peer of the request is a trusted proxy (``MCP_TRUSTED_PROXIES``)."""
+        client = scope.get("client") or ("",)
+        return bool(self._proxies) and _trusted(str(client[0] or ""), self._proxies)
+
     def _edge_trace(self, scope: Mapping[str, Any]) -> tuple[str, str]:
         """The trace context of the ``traceparent`` header, read only when the peer is a
         trusted proxy: a client's own header is never taken for the gateway's. More than one
         header, or a value that is not a valid traceparent, is ignored and counted."""
-        client = scope.get("client") or ("",)
-        if not self._proxies or not _trusted(str(client[0] or ""), self._proxies):
+        if not self._from_proxy(scope):
             return ("", "")
         values = [
             value.decode("latin-1")

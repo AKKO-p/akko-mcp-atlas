@@ -17,7 +17,9 @@ their tool registrars, which run before the plugins'.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
+import logging
 import os
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence, Tuple
 
@@ -38,13 +40,26 @@ from .audit import (
     set_current_mcp_client,
     set_current_rpc,
     set_current_trace,
+    tool_label,
 )
 from .config import BUILTIN_TOOLS, JWT, Config, names_of
 from .execution import CallGate
 from .extensions import Extension
 from .token_exchange import TokenExchange
-from .tooling import Registrar, audited
+from .tooling import (
+    CANCELLED,
+    INVALID_ARGUMENTS,
+    UNKNOWN_TOOL,
+    Registrar,
+    audited,
+    expect_tool_call,
+    refusal_event,
+    stop_expecting,
+    tool_call_reached,
+)
 from .tools import AtlasTools, register_tools
+
+log = logging.getLogger(__name__)
 
 # A tool registrar receives (mcp, client) or (mcp, client, tools) and adds its tools.
 ToolRegistrar = Callable[..., None]
@@ -145,12 +160,24 @@ class _AuditedServer:
         return getattr(self._mcp, attr)
 
 
-def request_binding(metrics: Any = None) -> Callable[[Any, Callable[[Any], Any]], Any]:
+class RequestBinding:
     """The SDK middleware that binds, while a message is handled, what the audit line says of
     the request (see ``bind_mcp_client``); ``metrics``, when given, count the trace contexts
-    ignored as invalid."""
+    ignored as invalid.
 
-    async def bind(ctx: Any, call_next: Callable[[Any], Any]) -> Any:
+    With ``audit``, a ``tools/call`` the SDK answers without running a tool of this server
+    still leaves its line: a ``refused`` one, ``unknown_tool`` for a name outside ``tools``
+    (the tools exposed, set once they are known), ``invalid_arguments`` for arguments the
+    tool's input schema refuses, ``cancelled`` for a call cancelled before its tool ran. A
+    call that reached its tool writes its own line, and this one writes none."""
+
+    def __init__(self, metrics: Any = None, audit: Any = None, identity_mode: str = "") -> None:
+        """Bind for ``audit``, whose refused lines name ``identity_mode``."""
+        self._metrics, self._audit, self._identity_mode = metrics, audit, identity_mode
+        self.tools: frozenset[str] = frozenset()
+
+    async def __call__(self, ctx: Any, call_next: Callable[[Any], Any]) -> Any:
+        """Handle one message with its request bound."""
         params = getattr(getattr(ctx, "session", None), "client_params", None)
         info = getattr(params, "client_info", None)
         token = set_current_mcp_client(
@@ -159,15 +186,46 @@ def request_binding(metrics: Any = None) -> Callable[[Any, Callable[[Any], Any]]
         rpc = set_current_rpc(
             getattr(ctx, "protocol_version", None), getattr(ctx, "request_id", None)
         )
-        trace = set_current_trace(*_trace_of(getattr(ctx, "meta", None), metrics))
+        trace = set_current_trace(*_trace_of(getattr(ctx, "meta", None), self._metrics))
+        watched = self._audit is not None and getattr(ctx, "method", None) == "tools/call"
+        expected = expect_tool_call() if watched else None
+        cancelled = False
         try:
             return await call_next(ctx)
+        except BaseException as exc:
+            cancelled = isinstance(exc, asyncio.CancelledError)
+            raise
         finally:
+            if expected is not None:
+                if not tool_call_reached():
+                    self._refused(getattr(ctx, "params", None), cancelled)
+                stop_expecting(expected)
             reset_current_trace(trace)
             reset_current_rpc(rpc)
             reset_current_mcp_client(token)
 
-    return bind
+    def _refused(self, params: Any, cancelled: bool) -> None:
+        """Write the line of a tools/call that ran no tool of this server, and count it."""
+        name = params.get("name") if isinstance(params, Mapping) else None
+        if cancelled:
+            reason = CANCELLED
+        elif isinstance(name, str) and name in self.tools:
+            reason = INVALID_ARGUMENTS
+        else:
+            reason = UNKNOWN_TOOL
+        if self._metrics is not None:
+            self._metrics.refusals.labels(reason=reason).inc()
+        try:
+            self._audit.record(refusal_event(tool_label(name), reason, self._identity_mode))
+        except Exception as exc:  # noqa: BLE001 - the answer stands whatever the sink does
+            log.error(
+                "the audit line of a refused tool call was not written: %s", type(exc).__name__
+            )
+
+
+def request_binding(metrics: Any = None) -> RequestBinding:
+    """The binding of the request (`RequestBinding`) without an audit of its own."""
+    return RequestBinding(metrics)
 
 
 def _trace_of(meta: Any, metrics: Any) -> tuple[str, str, str]:
@@ -298,8 +356,9 @@ def build_server(
     # MCP_OTEL=on, the server's own span wraps each request, inside the binding it reads.
     spans.drop_sdk_spans(mcp)
     middleware = getattr(mcp, "middleware", None)
+    binding = RequestBinding(metrics, audit, config.identity_mode)
     if isinstance(middleware, list):
-        middleware.append(request_binding(metrics))
+        middleware.append(binding)
         if config.otel == "on":
             middleware.append(spans.server_spans(config.identity_mode, config.transport))
     tools = AtlasTools(client, identity, config)
@@ -329,6 +388,7 @@ def build_server(
         else:
             registrar(plugin_view, client)
     exposed = _expose(config, mcp, plugin_view.names)
+    binding.tools = frozenset(exposed)
     if tools_exposed is not None:
         tools_exposed(exposed)
     return mcp, client

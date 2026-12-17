@@ -248,7 +248,7 @@ sequenceDiagram
     participant A as Atlas (via Knox)
 
     H->>G: POST /mcp  Authorization, X-Request-Id
-    G->>G: id de requête : gardé ou généré
+    G->>G: id de requête : celui du proxy de confiance, ou généré
     G->>G: vérifie le JWT (JWKS, iss, aud = ce serveur, exp) → Principal(sujet)
     alt pas de jeton valide (absent, forgé, expiré, émis pour Atlas)
         G-->>H: 401  X-Reason: unauthenticated, ce qu'il faut envoyer
@@ -260,7 +260,7 @@ sequenceDiagram
         T->>I: échange le jeton de l'appelant (RFC 8693)
         I-->>T: jeton dont l'audience est Knox
     end
-    T->>A: GET /api/atlas/v2/... (jwt : Bearer ; impersonation : SPNEGO + doAs ; service : le compte)
+    T->>A: GET /api/atlas/v2/...  X-Request-Id (jwt : Bearer ; impersonation : SPNEGO + doAs ; service : le compte)
     A-->>T: JSON, tel que Ranger laisse cet utilisateur le lire
     T->>T: mise en forme, texte nettoyé, borné à MCP_MAX_RESULT_BYTES
     T->>G: ligne d'audit {request_id, tool, subject, atlas_user, entities, ok, ...}
