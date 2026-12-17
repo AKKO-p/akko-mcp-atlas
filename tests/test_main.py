@@ -21,6 +21,7 @@ from akko_mcp_atlas.__main__ import (
 from akko_mcp_atlas.config import Config
 from akko_mcp_atlas.extensions import Extension
 from akko_mcp_atlas.health import NotReady
+from tests.atlas.fake_spnego import install
 from tests.tool_doubles import SERVICE_ENV, core_config, settings
 
 JWT_ENV = {"ATLAS_URL": "https://atlas.example:31443", "ATLAS_IDENTITY_MODE": "jwt"}
@@ -277,6 +278,43 @@ def test_strict_asks_atlas_whether_it_is_ready(capsys, monkeypatch):
     assert "PROBLEM: Atlas is not ready: atlas_not_active" in lines
     code, lines = _check(capsys, strict=True, env={})
     assert not any(line.startswith("atlas readiness") for line in lines)
+
+
+def test_strict_asks_atlas_whether_it_honours_the_doas(capsys, monkeypatch, tmp_path):
+    """In the impersonation mode only, once Atlas is reachable: a line, and a problem when
+    Atlas does not serve the check's doAs as its user."""
+    install(monkeypatch)
+    keytab = tmp_path / "k"
+    keytab.write_bytes(b"k")
+    env = {
+        "ATLAS_URL": "https://atlas.example:31443",
+        "ATLAS_IDENTITY_MODE": "impersonation",
+        "ATLAS_IMPERSONATION_CHECK_USER": "probe",
+        "ATLAS_AUTH": "kerberos",
+        "ATLAS_PRINCIPAL": "svc@EXAMPLE.TEST",
+        "ATLAS_KEYTAB": str(keytab),
+    }
+    config = core_config(identity_mode="impersonation")
+    monkeypatch.setattr(main_module, "ping_atlas", lambda s, t: None)
+    monkeypatch.setattr(main_module, "impersonation_problem", lambda s: "")
+    code, lines = _check(capsys, config, strict=True, env=env)
+    assert "atlas doAs: honoured" in lines
+    assert not any("doAs" in line for line in lines if line.startswith("PROBLEM"))
+    monkeypatch.setattr(main_module, "impersonation_problem", lambda s: "not served")
+    code, lines = _check(capsys, config, strict=True, env=env)
+    assert "atlas doAs: NOT HONOURED" in lines and "PROBLEM: not served" in lines and code == 2
+    monkeypatch.setattr(
+        main_module,
+        "ping_atlas",
+        lambda s, t: (_ for _ in ()).throw(NotReady("atlas_unreachable", "down")),
+    )
+    _, lines = _check(capsys, config, strict=True, env=env)
+    assert not any(line.startswith("atlas doAs") for line in lines)
+    # Not asked without --strict, nor in another mode.
+    _, lines = _check(capsys, config, env=env)
+    assert not any(line.startswith("atlas doAs") for line in lines)
+    _, lines = _check(capsys, strict=True)
+    assert not any(line.startswith("atlas doAs") for line in lines)
 
 
 def test_the_environment_is_read_when_none_is_given(capsys, monkeypatch):

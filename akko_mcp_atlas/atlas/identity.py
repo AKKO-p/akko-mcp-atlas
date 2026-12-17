@@ -18,7 +18,6 @@ it would otherwise run as the server's account.
 from __future__ import annotations
 
 import asyncio
-import re
 from typing import Optional
 
 import httpx
@@ -29,11 +28,7 @@ from ..identity import current_bearer, current_subject
 from ..token_exchange import TokenExchange
 from .client import Credentials
 from .errors import AtlasUnavailable
-from .settings import AtlasSettings
-
-# A user name Atlas, Ranger and Hadoop's proxy-user rules take: letters, digits, and
-# . _ @ - (a Kerberos-style user@REALM included), 1 to 256 characters.
-USER_NAME = re.compile(r"[A-Za-z0-9._@-]{1,256}")
+from .settings import USER_NAME, AtlasSettings
 
 
 class CallIdentity:

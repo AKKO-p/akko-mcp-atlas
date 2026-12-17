@@ -61,7 +61,7 @@ import logging
 import re
 import time
 import zlib
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from dataclasses import dataclass
 from http.cookiejar import Cookie, CookieJar
 from typing import Any
@@ -313,6 +313,9 @@ class AtlasClient:
         # 4xx proves no more than an address that answers.
         self.answered_at: float | None = None
         self._slots: asyncio.Semaphore | None = None
+        # Awaited before a request that acts as its caller: raises until Atlas has served the
+        # check of the impersonation mode (`akko_mcp_atlas.atlas.doas.DoAsGate.ensure`).
+        self.doas_ready: Callable[[], Awaitable[None]] | None = None
         self._kerberos = (
             SpnegoAuth(
                 settings.principal,
@@ -346,6 +349,8 @@ class AtlasClient:
         the caller with ``segment``), sent as ``credentials``; raises an ``AtlasError``.
         ``credentials`` has no default: a plugin that forgot it would read Atlas as the
         server's account (`akko_mcp_atlas.atlas.identity.CallIdentity` gives the call's)."""
+        if credentials.do_as and self.doas_ready is not None:
+            await self.doas_ready()
         if self._slots is None:
             self._slots = asyncio.Semaphore(self._settings.max_concurrent_requests)
         started = time.monotonic()
