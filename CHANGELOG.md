@@ -6,6 +6,29 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Changed (tool errors)
+
+- Every error a tool answers is an MCP tool error (`isError: true`), as the MCP specification
+  asks of a tool execution error ("reported in tool results with `isError: true`", revision
+  2026-07-28, [Error Handling](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling)):
+  an error Atlas answered (`not_found`, `permission`, `too_large`, `unavailable`), an argument
+  the server refused (`invalid_argument`), a call past its budget (`time_budget`), for a
+  built-in tool and a tool a plugin adds alike. Only the refusals of the gate (`busy`,
+  `rate_limited`, `audit_unavailable`) carried it before. The text is the same JSON, with the
+  same `kind`; an error carries no `structuredContent`, even from a tool that declares an output
+  schema. One function makes every error, `akko_mcp_atlas.errors.tool_error`. The audit line,
+  the metrics and the span of such a call do not change. akko-mcp-trino does the same.
+- A client that reads the JSON of the error without looking at `isError` is not affected. A
+  client that took `isError: true` to mean "the server refused the call before running it" must
+  read `kind`: `busy`, `rate_limited` and `audit_unavailable` are those refusals, every other
+  kind is an error of the call itself.
+
+### Documentation (audit)
+
+- Over streamable HTTP without a session (`MCP_STATELESS_HTTP=true`, the default),
+  `mcp_session` is empty on the `refused` line of a tool call too, and so is `mcp_client` for a
+  client of the 2025-11-25 revision ([Audit](docs/en/audit.md#a-refused-request)).
+
 ### Changed (call limits)
 
 - A `busy` refusal, past `MCP_MAX_CONCURRENT_CALLS` or past the caller's share
