@@ -115,7 +115,13 @@ def _atlas_reachable(settings: AtlasSettings, timeout: float) -> str:
     try:
         ping_atlas(settings, timeout)
     except Exception as exc:  # noqa: BLE001 - any failure is reported, never raised
-        return f"UNREACHABLE: {readiness_code(exc)}"
+        code = readiness_code(exc)
+        if code == "atlas_auth_failed":
+            return (
+                f"UNREACHABLE: {code} (Atlas refused the server's account: check ATLAS_USER "
+                "and its password, or the Knox token)"
+            )
+        return f"UNREACHABLE: {code}"
     return "reachable"
 
 
@@ -127,8 +133,9 @@ def check_config(
 ) -> int:
     """Print the effective configuration without secrets; 0 if it would start, 2 otherwise.
 
-    With ``strict``, Atlas is asked whether it is ready (``GET admin/status``), and an
-    answer other than an active server makes it 2 too."""
+    With ``strict``, Atlas is asked whether it is ready (``GET admin/status``, then
+    ``admin/version`` with the server's account), and an answer other than an active server
+    that accepts the account makes it 2 too."""
     env = os.environ if env is None else env
     problems: list[str] = [*config.problems(), *spans.problems(config)]
     extensions: list[Extension] = []
@@ -466,7 +473,7 @@ def _serve(  # pragma: no cover - process glue, proven by running it
     on_header_timeout = metrics.refusals.labels(reason="request_header_timeout").inc
     health = http_config(
         build_health_app(
-            lambda timeout: ping_atlas(settings, timeout),
+            lambda timeout: ping_atlas(settings, timeout, guard=client.guard),
             client=client,
             metrics=metrics,
             timeout=config.ready_timeout_seconds,

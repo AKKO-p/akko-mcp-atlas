@@ -292,29 +292,35 @@ def _atlas(*answers, seen=None):
 _TWO = "https://a1.example:31443,https://a2.example:31443"
 
 
+_ACTIVE = {"Status": "ACTIVE"}
+_VERSION = {"Version": "2.1.0", "Name": "apache-atlas"}
+
+
 def test_an_active_atlas_is_ready_asked_with_the_account():
+    """The status, then the version, which needs the account where the status does not."""
     seen = []
-    status = httpx.Response(200, json={"Status": "ACTIVE"})
-    assert ping_atlas(settings(), 1.0, transport=_atlas(status, seen=seen)) is None
-    (request,) = seen
-    assert str(request.url) == "https://atlas.example:31443/api/atlas/admin/status"
-    assert request.headers["authorization"] == httpx.BasicAuth("svc", "pw")._auth_header
-    assert request.headers["user-agent"] == USER_AGENT
-    assert request.method == "GET"
+    answers = (httpx.Response(200, json=_ACTIVE), httpx.Response(200, json=_VERSION))
+    assert ping_atlas(settings(), 1.0, transport=_atlas(*answers, seen=seen)) is None
+    status, version = seen
+    assert str(status.url) == "https://atlas.example:31443/api/atlas/admin/status"
+    assert str(version.url) == "https://atlas.example:31443/api/atlas/admin/version"
+    for request in seen:
+        assert request.headers["authorization"] == httpx.BasicAuth("svc", "pw")._auth_header
+        assert request.headers["user-agent"] == USER_AGENT
+        assert request.method == "GET"
 
 
 def test_a_knox_token_goes_as_a_bearer_and_jwt_mode_sends_no_credentials():
     seen = []
     knox = settings(ATLAS_KNOX_TOKEN="t", ATLAS_USER=None, ATLAS_PASSWORD=None)
-    ping_atlas(
-        knox, 1.0, transport=_atlas(httpx.Response(200, json={"Status": "ACTIVE"}), seen=seen)
-    )
+    answers = (httpx.Response(200, json=_ACTIVE), httpx.Response(200, json=_VERSION))
+    ping_atlas(knox, 1.0, transport=_atlas(*answers, seen=seen))
     jwt = settings(ATLAS_IDENTITY_MODE="jwt", ATLAS_USER=None, ATLAS_PASSWORD=None)
     ping_atlas(
         jwt, 1.0, transport=_atlas(httpx.Response(200, json={"Status": "ACTIVE"}), seen=seen)
     )
-    assert seen[0].headers["authorization"] == "Bearer t"
-    assert "authorization" not in seen[1].headers
+    assert [r.headers["authorization"] for r in seen[:2]] == ["Bearer t", "Bearer t"]
+    assert len(seen) == 3 and "authorization" not in seen[2].headers
 
 
 def test_a_passive_atlas_sends_the_probe_to_the_next_address():
@@ -322,11 +328,12 @@ def test_a_passive_atlas_sends_the_probe_to_the_next_address():
     two = settings(ATLAS_URL=_TWO)
     transport = _atlas(
         httpx.Response(200, json={"Status": "PASSIVE"}),
-        httpx.Response(200, json={"Status": "ACTIVE"}),
+        httpx.Response(200, json=_ACTIVE),
+        httpx.Response(200, json=_VERSION),
         seen=seen,
     )
     ping_atlas(two, 1.0, transport=transport)
-    assert [r.url.host for r in seen] == ["a1.example", "a2.example"]
+    assert [r.url.host for r in seen] == ["a1.example", "a2.example", "a2.example"]
     with pytest.raises(NotReady) as passive:
         ping_atlas(settings(), 1.0, transport=_atlas(httpx.Response(200, json={"Status": ""})))
     assert passive.value.code == "atlas_passive" and "not active" in str(passive.value)
@@ -374,10 +381,13 @@ def test_an_atlas_that_answers_no_status_is_unavailable(answer):
 def test_an_address_that_does_not_answer_gives_way_to_the_next():
     seen = []
     transport = _atlas(
-        httpx.ConnectError("refused"), httpx.Response(200, json={"Status": "ACTIVE"}), seen=seen
+        httpx.ConnectError("refused"),
+        httpx.Response(200, json=_ACTIVE),
+        httpx.Response(200, json=_VERSION),
+        seen=seen,
     )
     ping_atlas(settings(ATLAS_URL=_TWO), 1.0, transport=transport)
-    assert len(seen) == 2
+    assert len(seen) == 3
     with pytest.raises(httpx.ReadTimeout):
         ping_atlas(settings(), 1.0, transport=_atlas(httpx.ReadTimeout("slow")))
 
@@ -391,7 +401,8 @@ def test_the_probe_goes_through_the_proxy_of_the_settings(monkeypatch):
     def client(**options):
         built.append(dict(options))
         options.pop("proxy", None)
-        return real(transport=_atlas(httpx.Response(200, json={"Status": "ACTIVE"})), **options)
+        answers = (httpx.Response(200, json=_ACTIVE), httpx.Response(200, json=_VERSION))
+        return real(transport=_atlas(*answers), **options)
 
     monkeypatch.setattr(httpx, "Client", client)
     ping_atlas(settings(ATLAS_PROXY="http://proxy.example:3128"), 2.0)
@@ -441,4 +452,74 @@ def test_the_probe_of_the_built_server_reads_the_fake_atlas():
     """The status route of the fake Atlas is the one the probe asks."""
     atlas = FakeAtlas()
     ping_atlas(settings(), 1.0, transport=atlas)
-    assert atlas.paths() == ["/api/atlas/admin/status"]
+    assert atlas.paths() == ["/api/atlas/admin/status", "/api/atlas/admin/version"]
+
+
+# ---- a wrong password: the status answers anyone, the version does not
+
+
+def test_a_wrong_password_on_an_atlas_whose_status_answers_anyone_is_not_ready():
+    """Atlas's status answers without credentials: the version, which needs them, tells a
+    wrong password, and its 401 holds the account."""
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    guard = AccountGuard()
+    seen = []
+    transport = _atlas(httpx.Response(200, json=_ACTIVE), httpx.Response(401), seen=seen)
+    with pytest.raises(NotReady) as refused:
+        ping_atlas(settings(), 1.0, transport=transport, guard=guard)
+    assert refused.value.code == "atlas_auth_failed" and "401" in str(refused.value)
+    assert guard.held() > 0
+    # Held: the next probe sends nothing, and answers the same code.
+    with pytest.raises(NotReady) as held:
+        ping_atlas(settings(), 1.0, transport=_atlas(seen=seen), guard=guard)
+    assert held.value.code == "atlas_auth_failed" and len(seen) == 2
+
+
+def test_a_403_of_the_version_is_refused_without_holding_the_account():
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    guard = AccountGuard()
+    transport = _atlas(httpx.Response(200, json=_ACTIVE), httpx.Response(403))
+    with pytest.raises(NotReady) as refused:
+        ping_atlas(settings(), 1.0, transport=transport, guard=guard)
+    assert refused.value.code == "atlas_auth_failed" and guard.held() == 0.0
+
+
+@pytest.mark.parametrize("status", [404, 503])
+def test_a_version_that_does_not_answer_is_unavailable(status):
+    transport = _atlas(httpx.Response(200, json=_ACTIVE), httpx.Response(status))
+    with pytest.raises(NotReady) as failed:
+        ping_atlas(settings(), 1.0, transport=transport)
+    assert failed.value.code == "atlas_unavailable"
+
+
+def test_a_version_served_releases_a_held_account():
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    now = [1000.0]
+    guard = AccountGuard(clock=lambda: now[0])
+    guard.refused(401)
+    now[0] += 60.0
+    transport = _atlas(httpx.Response(200, json=_ACTIVE), httpx.Response(200, json=_VERSION))
+    assert ping_atlas(settings(), 1.0, transport=transport, guard=guard) is None
+    assert guard.held() == 0.0
+
+
+def test_a_status_refused_holds_the_account_too():
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    guard = AccountGuard()
+    with pytest.raises(NotReady):
+        ping_atlas(settings(), 1.0, transport=_atlas(httpx.Response(401)), guard=guard)
+    assert guard.held() > 0
+
+
+def test_the_built_server_holds_its_account_and_says_it_in_a_metric():
+    """build_server gives its client a guard that sets mcp_atlas_account_held."""
+    metrics = Metrics()
+    _, client = _build(metrics=metrics)
+    client.guard.refused(401)
+    assert metrics.registry.get_sample_value("mcp_atlas_account_held") == 1.0
+    client.guard.accepted()
+    assert metrics.registry.get_sample_value("mcp_atlas_account_held") == 0.0

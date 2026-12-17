@@ -348,6 +348,7 @@ def test_the_binding_and_the_spans_are_added_to_the_sdk_middleware(monkeypatch):
     metrics = SimpleNamespace(
         atlas_request=lambda outcome, seconds: observed.append(outcome),
         failed_over=lambda: observed.append("failover"),
+        account_held=SimpleNamespace(set=lambda value: observed.append(value)),
     )
     gate = CallGate(4)
     mcp, _ = _build(core_config(otel="on"), mcp_factory=_real, metrics=metrics, gate=gate)
