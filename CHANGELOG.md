@@ -6,6 +6,21 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Changed (call limits)
+
+- A `busy` refusal, past `MCP_MAX_CONCURRENT_CALLS` or past the caller's share
+  (`MCP_MAX_CONCURRENT_CALLS_PER_CALLER`, audit reason `caller_busy`), now carries
+  `retry_after_seconds: 2`, like `rate_limited` already did, and its `hint` says so. The error's
+  text is `{"error", "kind", "hint", "retry_after_seconds"}` for every refusal of the limits. A
+  slot frees when a call in flight ends, which is not known in advance: the server asks for a
+  short fixed pause, and an agent adds jitter and waits longer on a second refusal. An agent that
+  parsed the hint's old text (`Call again in a few seconds.`) reads the new one.
+- The chart's README documents each call limit (value, variable, default, the refusal, its audit
+  reason and metric), says that each one is per pod, and gives a sizing rule; the security guide
+  explains why the server keeps its limits in memory and puts the quota of the whole service in
+  the gateway, keyed on the verified subject, with an Envoy 1.40 example.
+  `ci/production-values.yaml` sets every call limit explicitly.
+
 ### Audit
 
 - `X-Request-Id` is taken only from a peer listed in `MCP_TRUSTED_PROXIES`, the rule
