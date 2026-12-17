@@ -17,6 +17,12 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   secret reaches the logs. The compatibility guide lists both modes as tested through Knox, and
   says why the `impersonation` mode does not apply through it.
 
+### Documentation
+
+- The operations guide says when `/ready` stays ready while the tools fail (the `jwt` mode behind
+  Knox, a service account Atlas refuses) and what to watch instead: `mcp_atlas_requests_total`
+  by `outcome`, `mcp_atlas_tool_calls_total{outcome="error"}`, and the audit `error` of each call.
+
 ### Changed (call limits)
 
 - A `busy` refusal, past `MCP_MAX_CONCURRENT_CALLS` or past the caller's share
