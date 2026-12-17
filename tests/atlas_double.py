@@ -32,6 +32,30 @@ def error(status: int, code: str, message: str = "") -> httpx.Response:
     return httpx.Response(status, json={"errorCode": code, "errorMessage": message or code})
 
 
+def paged(items: list) -> Callable[[httpx.Request], httpx.Response]:
+    """A route that pages ``items`` as Atlas does, by ``limit`` and ``offset``."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        offset = int(request.url.params.get("offset", 0))
+        limit = int(request.url.params.get("limit", len(items)))
+        return httpx.Response(200, json=items[offset : offset + limit])
+
+    return answer
+
+
+def glossary_entity(guid: str, **attributes: Any) -> dict:
+    """``GET /v2/entity/guid/{g}`` of a glossary, without its relations."""
+    return {
+        "entity": {
+            "typeName": "AtlasGlossary",
+            "guid": guid,
+            "status": "ACTIVE",
+            "attributes": {"qualifiedName": attributes.get("name", ""), **attributes},
+        },
+        "referredEntities": {},
+    }
+
+
 class FakeAtlas(httpx.MockTransport):
     """Answers by path (without ``/api/atlas``, as the client's paths read); records each
     request it receives in ``requests``."""
@@ -242,6 +266,15 @@ def default_routes() -> dict[str, Answer]:
                 "terms": [{"termGuid": TERM_GUID, "displayText": "Customer"}],
             }
         ],
+        f"/v2/entity/guid/{GLOSSARY_GUID}": glossary_entity(
+            GLOSSARY_GUID, name="Business", shortDescription="The business terms"
+        ),
+        f"/v2/glossary/{GLOSSARY_GUID}/terms/headers": paged(
+            [{"termGuid": TERM_GUID, "displayText": "Customer", "relationGuid": "r-t"}]
+        ),
+        f"/v2/glossary/{GLOSSARY_GUID}/categories/headers": paged(
+            [{"categoryGuid": "cat-1", "displayText": "Sales", "relationGuid": "r-c"}]
+        ),
         f"/v2/glossary/{GLOSSARY_GUID}": {
             "guid": GLOSSARY_GUID,
             "qualifiedName": "Business",

@@ -36,6 +36,8 @@ def test_a_list_field_of_another_shape_is_ignored_not_iterated():
         {
             f"/v2/lineage/{TABLE_GUID}": lineage,
             f"/v2/glossary/{GLOSSARY_GUID}": glossary,
+            f"/v2/glossary/{GLOSSARY_GUID}/terms/headers": {"odd": 3},
+            f"/v2/glossary/{GLOSSARY_GUID}/categories/headers": "x",
             f"/v2/glossary/term/{TERM_GUID}": term,
             "/v2/types/typedef/name/hive_table": typedef,
         }

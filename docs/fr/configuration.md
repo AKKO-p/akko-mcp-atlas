@@ -137,7 +137,7 @@ plusieurs répliques.
 |---|---|---|
 | `MCP_CALL_TIMEOUT_SECONDS` | budget de temps d'un appel d'outil, toutes les requêtes Atlas et l'échange de jetons de l'appel compris, compté depuis l'arrivée de l'appel. Au-delà, aucune requête ne démarre, celles en vol sont annulées et l'agent reçoit une erreur `time_budget`. `0` ne fixe aucun budget, et fait l'objet d'un avertissement | `60` |
 | `MCP_MAX_CONCURRENT_CALLS` | appels d'outils qu'un processus exécute à la fois, de 1 à 1024. Au-delà, un appel est refusé `busy` aussitôt, jamais mis en file | `32` |
-| `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` | combien de ces appels un appelant peut exécuter à la fois, jusqu'à 1024, `0` pour aucune limite propre. Au-delà, seul cet appelant est refusé `busy`, et l'audit dit `caller_busy` | `0` |
+| `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` | combien de ces appels un appelant peut exécuter à la fois, jusqu'à 1024, `0` pour aucune limite propre. Au-delà, seul cet appelant est refusé `busy`, et l'audit dit `caller_busy`. La valeur par défaut empêche un agent qui lance ses appels en parallèle de prendre toutes les places du pod | `4` |
 | `MCP_RATE_LIMIT_CALLER_PER_MINUTE` | appels par minute pour chaque appelant, `0` pour aucune limite. L'appelant est le sujet vérifié ; sans lui, en mode `service`, chaque appel compte pour le compte de service, et sinon pour un appelant partagé | `600` |
 | `MCP_RATE_LIMIT_CALLER_BURST` | appels qu'un appelant peut faire d'un coup avant que le débit s'applique, de 1 à 1000000 | `60` |
 | `MCP_RATE_LIMIT_CLIENT_PER_MINUTE` | appels par minute pour chaque application cliente, quel que soit son utilisateur, `0` pour aucune limite. L'application est le `client_id` vérifié du jeton (`MCP_JWT_CLIENT_CLAIMS`) | `0` |
