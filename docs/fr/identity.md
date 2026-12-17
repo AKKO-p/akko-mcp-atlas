@@ -117,6 +117,15 @@ atlas.proxyuser.mcp-atlas.users=*
 atlas.proxyuser.mcp-atlas.groups=analysts
 ```
 
+`hosts` est comparé à l'adresse d'où Atlas voit venir la requête, et c'est rarement celle du pod.
+Sur Kubernetes ou OpenShift, une requête qui sort du cluster porte en général l'adresse du nœud
+où tourne le pod (traduction d'adresse source), ou l'adresse de sortie du cluster quand une IP
+de sortie (egress IP) ou une passerelle de sortie est posée ; un proxy ou un Knox entre les deux
+montre sa propre adresse. Demandez à l'équipe réseau quelle adresse sort du cluster, ou lisez-la
+dans le journal d'accès d'Atlas après une requête, et inscrivez cette adresse (celles de tous les
+nœuds sans IP de sortie). Un `doAs` refusé depuis certains pods seulement est un nœud absent de
+`hosts`.
+
 Restreignez `hosts` aux adresses d'où le serveur tourne, et `users` ou `groups` aux utilisateurs
 au nom desquels les agents peuvent agir. Atlas n'honore `doAs` que sur une requête authentifiée
 par Kerberos, d'après son code ; vérifiez sur votre cluster cible qu'une requête sous le principal
@@ -161,6 +170,23 @@ appelants, pas lequel :
 ```text
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as one service account, whoever calls; Atlas and Ranger cannot tell callers apart
 ```
+
+Dans ce mode, laissez de côté `search_dsl` et `get_entity_audit` sauf si tous les appelants en
+ont besoin :
+
+```bash
+export MCP_EXCLUDE_TOOLS=search_dsl,get_entity_audit
+```
+
+- **`search_dsl`.** Une requête DSL large peut occuper le graphe d'Atlas, et dans ce mode Atlas
+  et Ranger ne voient que le compte. Une requête coûteuse, ou une rafale de requêtes, ne peut pas
+  être rattachée à un appelant du côté d'Atlas, ni limitée là pour un seul appelant.
+- **`get_entity_audit`.** L'audit d'une entité nomme les personnes qui l'ont modifiée, et quand.
+  Dans ce mode, chaque appelant le lit pour toutes les entités que le compte peut lire, quoi que
+  Ranger accorde à l'appelant.
+
+`search_entities` répond aux mêmes besoins que `search_dsl` pour un agent : un nom, un type, une
+classification ou un terme.
 
 Un mot de passe ou un jeton Knox est refusé en `http` simple vers un autre hôte, et en `http`
 simple vers tout hôte quand `ATLAS_PROXY` le porte ; Kerberos en
