@@ -201,8 +201,9 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
   rien avec ce compte : 60 secondes la première fois, puis deux fois plus après chaque nouveau
   refus, jusqu'à 15 minutes. Les outils répondent `refused` sans interroger Atlas, `/ready` répond
   `atlas_auth_failed` et `mcp_atlas_account_held` vaut 1. À la fin de la retenue, une seule
-  requête essaie le compte (elle attend `ATLAS_TIMEOUT_SECONDS` au plus) ; une réponse servie par
-  Atlas le libère. Un changement du fichier du secret (`ATLAS_PASSWORD_FILE`,
+  requête essaie le compte (elle attend `ATLAS_TIMEOUT_SECONDS` au plus) ; toute réponse
+  qui prouve que le compte a été authentifié le libère : un 2xx, ou un 4xx autre que 401 et 407
+  (un 403 ou un 404 à l'essai compris). Un changement du fichier du secret (`ATLAS_PASSWORD_FILE`,
   `ATLAS_KNOX_TOKEN_FILE`, un Secret Kubernetes renouvelé) le libère aussitôt : un mot de passe
   corrigé est essayé sans attendre. Un secret donné dans une variable simple ne change qu'au
   redémarrage. Le journal le dit une fois, en `ERROR` : `atlas refused the server's account (401):
