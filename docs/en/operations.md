@@ -204,6 +204,23 @@ These endpoints exist over the HTTP transports only, on the health port (`MCP_HE
   ATLAS_USER and its password, or the Knox token`. A `403` does not hold the account: Atlas
   authenticated it, and refuses an object or a caller's `doAs`. Kerberos and the `jwt` mode have
   no such account to hold.
+
+  **Ready does not mean served.** Two cases leave `/ready` ready while the tools fail, and were
+  seen behind a Knox gateway in front of an Atlas 2.1 shipped in a Hadoop distribution:
+
+  - `jwt` mode behind Knox: the probe sends no credentials, Knox answers `401` before it asks
+    Atlas, and `401` is taken as reachable. Atlas stopped, or Knox unable to reach it, still
+    reads as ready; the tool calls answer `unavailable`.
+  - a service account Atlas authenticates but refuses (`403` on the entities, no role in its
+    authorization policy): the status and version answer `200`, the account is not held, and
+    the tool calls answer `permission`.
+
+  `/ready` says the path to Atlas answers, not that the calls succeed. To see these cases, watch
+  `mcp_atlas_requests_total` with `outcome="unavailable"` and `outcome="refused"` against
+  `outcome="ok"`, and `mcp_atlas_tool_calls_total{outcome="error"}`; per call, the audit
+  `tool_call` lines with `"ok": false` and `error` `AtlasUnavailable` (the kind `unavailable`
+  the tool answers), `AtlasRefused` or an Atlas code `ATLAS-403-...` (the kind `permission`).
+  Alert on a rise of those, not on `/ready` alone.
 - `/metrics` exposes, in the Prometheus format:
 
   | Metric | Labels | What it counts |
