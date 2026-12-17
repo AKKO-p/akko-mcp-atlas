@@ -111,7 +111,7 @@ server:
   # plugin's tool. A name that is no group or no tool refuses to render; so does a choice that
   # leaves no tool. Every tool reads; none writes.
   #   toolsets: [search, entity, lineage]
-  #   excludeTools: [get_entity_audit]
+  #   excludeTools: [search_dsl, get_entity_audit]    # advised in the `service` mode
   toolsets: null
   tools: []
   excludeTools: []
@@ -254,7 +254,7 @@ limits:
   # Tool calls one pod runs at once (MCP_MAX_CONCURRENT_CALLS, 32); past them a call is refused
   # `busy` at once, never queued.
   maxConcurrentCalls: null
-  # How many of them one caller may run at once (MCP_MAX_CONCURRENT_CALLS_PER_CALLER, 0: no
+  # How many of them one caller may run at once (MCP_MAX_CONCURRENT_CALLS_PER_CALLER, 4; 0: no
   # limit of its own).
   maxConcurrentCallsPerCaller: null
   # Rate limits of tool calls, per pod (MCP_RATE_LIMIT_*): calls a minute (0 turns one off) and
