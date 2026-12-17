@@ -182,6 +182,8 @@ These endpoints exist over the HTTP transports only, on the health port (`MCP_HE
   | `atlas_timeout` | no answer within `MCP_READY_TIMEOUT_SECONDS` |
   | `atlas_unreachable` | a name that does not resolve, a connection refused |
   | `atlas_error` | anything else |
+  | `atlas_doas_unchecked` | `impersonation` mode: Atlas has not yet answered the check of `doAs` |
+  | `atlas_doas_refused` | `impersonation` mode: Atlas answered the check, and does not honour `doAs` |
   | `audit_unavailable` | with `MCP_AUDIT_REQUIRED=true`, while the audit cannot be written |
 
   The exception goes to the server's log once each time the reason changes, and so does the

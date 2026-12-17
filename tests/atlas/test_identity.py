@@ -72,6 +72,7 @@ def impersonation(monkeypatch, tmp_path):
         {
             "ATLAS_URL": HTTPS,
             "ATLAS_IDENTITY_MODE": "impersonation",
+            "ATLAS_IMPERSONATION_CHECK_USER": "probe",
             "ATLAS_AUTH": "kerberos",
             "ATLAS_PRINCIPAL": "svc@EXAMPLE.TEST",
             "ATLAS_KEYTAB": str(keytab),

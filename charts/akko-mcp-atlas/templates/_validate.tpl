@@ -126,6 +126,9 @@ something open renders, and NOTES.txt says what it leaves open (mcp-atlas.warnin
 {{- else }}
 {{- fail (printf "atlas.identityMode=%q: expected jwt (the default), impersonation or service." $mode) }}
 {{- end }}
+{{- if and (eq $mode "impersonation") (not $v.atlas.impersonationCheckUser) }}
+{{- fail "atlas.identityMode=impersonation requires atlas.impersonationCheckUser: a user the proxy-user rule allows, other than the principal, which the server asks Atlas to serve before it starts." }}
+{{- end }}
 {{- if eq $auth "kerberos" }}
 {{- $k := $v.atlas.kerberos }}
 {{- if not $k.principal }}

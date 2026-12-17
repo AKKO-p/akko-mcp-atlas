@@ -29,10 +29,11 @@ from uvicorn.config import STARTUP_FAILURE
 
 from . import OTEL_DROPPED, __version__, spans
 from .app import adds_tools, build_asgi_app, run_stdio, transports_supported
+from .atlas.doas import DoAsGate, ImpersonationUnchecked, impersonation_problem
 from .atlas.settings import AtlasSettings, read_settings
 from .audit import AUDIT_VERSION, MAX_LINE_BYTES, LoggingAudit
 from .auth import accepted_audiences, build_auth
-from .config import JWT, Config, parse_jwt_algorithms, proxy_networks
+from .config import IMPERSONATION, JWT, Config, parse_jwt_algorithms, proxy_networks
 from .execution import CallGate
 from .extensions import Extension, extension_names, load_extensions
 from .health import LoopWatch, build_health_app, ping_atlas
@@ -235,6 +236,11 @@ def check_config(
         lines.append(f"atlas readiness: {reach}")
         if reach.startswith("UNREACHABLE:"):
             problems.append(f"Atlas is not ready: {reach.split(': ', 1)[1]}")
+        elif settings.identity_mode == IMPERSONATION:
+            refused = impersonation_problem(settings)
+            lines.append(f"atlas doAs: {'NOT HONOURED' if refused else 'honoured'}")
+            if refused:
+                problems.append(refused)
     if settings is not None and settings.identity_mode != config.identity_mode:
         problems.append("ATLAS_IDENTITY_MODE is read differently by the server and the connection")
     if config.transport not in transports_supported():
@@ -291,6 +297,19 @@ def main() -> None:  # pragma: no cover - process glue, proven by running it
 
     extensions = load_extensions(config, os.environ)
     settings = read_settings(os.environ)
+    # In the impersonation mode, Atlas must serve the server's doAs as the user it names, or
+    # every caller would read Atlas as another account: the server does not start when Atlas
+    # answers otherwise. A silent Atlas (a restart, an outage) does not stop it: it starts not
+    # ready, and no call acts as its caller until Atlas has served the check (DoAsGate).
+    doas = DoAsGate(settings)
+    try:
+        refused = doas.check()
+    except ImpersonationUnchecked as exc:
+        refused = ""
+        log.warning("%s: the server starts not ready and asks again before it serves", exc)
+    if refused:
+        log.error("the server does not start: %s", refused)
+        sys.exit(STARTUP_FAILURE)
     audit = LoggingAudit(
         transport=config.transport,
         metrics=metrics,
@@ -322,6 +341,7 @@ def main() -> None:  # pragma: no cover - process glue, proven by running it
         tools_exposed=exposed.extend,
         settings=settings,
     )
+    client.doas_ready = None if doas.passed() else doas.ensure
     # The Atlas client is closed once the server stops. Over HTTP, uvicorn shuts the app
     # down on SIGTERM, then lets the signal end the process: the close is in the app's
     # shutdown, and so is the server_stop line. Over stdio, SIGTERM and Ctrl+C cancel the
@@ -383,6 +403,7 @@ def main() -> None:  # pragma: no cover - process glue, proven by running it
             writer,
             last_words,
             handling,
+            doas,
         )
     except BaseException as exc:
         ended = exc
@@ -409,6 +430,7 @@ def _serve(  # pragma: no cover - process glue, proven by running it
     writer: LineWriter,
     last_words: Callable[[], None],
     handling: Handling,
+    doas: DoAsGate,
 ) -> None:
     """Serve on the configured transport until the server stops; over HTTP, a stop cancels
     the Atlas requests of the calls still running through ``gate``; ``last_words`` is what a
@@ -461,7 +483,7 @@ def _serve(  # pragma: no cover - process glue, proven by running it
     on_header_timeout = metrics.refusals.labels(reason="request_header_timeout").inc
     health = http_config(
         build_health_app(
-            lambda timeout: ping_atlas(settings, timeout, guard=client.guard),
+            doas.ping(lambda timeout: ping_atlas(settings, timeout, guard=client.guard)),
             client=client,
             metrics=metrics,
             timeout=config.ready_timeout_seconds,
