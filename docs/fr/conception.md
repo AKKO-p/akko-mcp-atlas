@@ -157,7 +157,8 @@ Règles communes :
 
 - **Audit.** Ligne `tool_call` avec `atlas_user` (l'utilisateur vu par Atlas), `identity_mode`, `query_sha256` (pour le DSL et la recherche, jamais le texte), `entities` (GUIDs lus, bornés), `rows`, `truncated` et la trace W3C. Lignes `refused`, `server_start` et `server_stop`.
 - **Métriques.** `mcp_atlas_requests_total{outcome}`, `mcp_atlas_request_duration_seconds`, `mcp_atlas_tool_calls_total`, les refus, le JWKS et `build_info`.
-- **`/ready`.** Interroge `admin/status` de chaque adresse : `ACTIVE` est prêt, `PASSIVE` (le secours d'une paire HA) passe à l'adresse suivante. Le compte du serveur n'est envoyé que s'il est Basic ou un jeton Knox, jamais en Kerberos ni en mode `jwt`, où un 401 ou 403 prouve qu'Atlas répond. Avec cache.
+- **`/ready`.** Interroge `admin/status` de chaque adresse : `ACTIVE` est prêt, `PASSIVE` (le secours d'une paire HA) passe à l'adresse suivante. Le compte du serveur n'est envoyé que s'il est Basic ou un jeton Knox, jamais en Kerberos ni en mode `jwt`, où un 401 ou 403 prouve qu'Atlas répond. Avec un compte, une adresse active est aussi interrogée sur `admin/version`, qui exige des identifiants quand le statut peut s'en passer : un mauvais mot de passe se voit. Avec cache.
+- **Un compte refusé est retenu.** Après un 401 au compte du serveur, plus rien n'est envoyé avec lui pendant 60 s, puis deux fois plus après chaque refus jusqu'à 15 min, ou jusqu'au changement de son fichier de secret : aucun mauvais mot de passe ne verrouille le compte dans l'annuaire derrière Atlas.
 
 ### 3.4 Qualité (alignée sur akko-mcp-trino)
 

@@ -65,7 +65,7 @@ Vérifiez qu'il est vivant et qu'il joint Atlas :
 
 ```bash
 curl -s localhost:3001/health   # {"status":"ok"}       ne touche jamais Atlas
-curl -s localhost:3001/ready    # {"status":"ready"}    GET /api/atlas/admin/status
+curl -s localhost:3001/ready    # {"status":"ready"}    GET /api/atlas/admin/status, puis admin/version
 curl -s localhost:3001/metrics  # exposition Prometheus
 ```
 
