@@ -20,6 +20,10 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ### Added
 
+- The project has a logo. It heads the READMEs, the Docker Hub page and the index of the
+  documentation, in its light or dark version after the reader's theme, and `server.json` gives
+  it to the MCP Registry as the server's icon (`icons`, PNG and SVG). The files are in
+  `docs/images/`.
 - `describe_catalog_table` also takes `catalog` and `schema` with a bare table name, and answers
   the columns of a wide table by pages (`column_offset`, `next_column_offset`).
 - `get_glossary`, `get_term` (assigned entities) and `list_types` answer their long lists by
