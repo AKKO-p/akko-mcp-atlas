@@ -223,8 +223,8 @@ What each tool copies:
 
 The transparency log entry travels inside the signature. `cosign verify` checks it with the trust
 root's keys, without reaching Rekor. Fetch the trust root again before each new release you
-mirror: a file older than a rotation of Sigstore's keys may not verify a newer signature. Deploy by digest (`image.digest` in the chart), so
-the cluster runs exactly what was verified.
+mirror: a file older than a rotation of Sigstore's keys may not verify a newer signature.
+Deploy by digest (`image.digest` in the chart), so the cluster runs exactly what was verified.
 
 ## Reporting a vulnerability
 
