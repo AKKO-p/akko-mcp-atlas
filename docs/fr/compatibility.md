@@ -8,7 +8,7 @@
 |---|---|
 | Python | 3.12, 3.13 (testé sur les deux) |
 | Apache Atlas | 2.1 et 2.3, testés (voir plus bas) ; 2.2 et 2.4 servent la même API REST v2, non testés |
-| Apache Knox | facultatif ; pas encore testé contre un Knox réel (voir plus bas) |
+| Apache Knox | facultatif ; testé contre Knox 1.3 tel qu'une distribution Hadoop le livre (voir plus bas) |
 | API d'Apache Atlas | REST v2 (`/api/atlas/v2/...`) et `admin/version`, `admin/status` ; `GET` seulement |
 | Fournisseurs d'identité | tout fournisseur OIDC qui publie un JWKS ; l'échange de jetons OAuth 2.0 (RFC 8693) pour le mode `jwt` par défaut, comme l'échange de jetons standard de Keycloak |
 | Kerberos | MIT Kerberos, par `pyspnego` (l'extra `kerberos`), pour `impersonation` et un compte de service Kerberos |
@@ -25,8 +25,9 @@ d'Atlas et de Knox, et reste à vérifier sur votre cluster avant de s'y fier.
 | mode `service`, Basic, en direct vers Apache Atlas 2.3.0 (conteneur) | testé par l'intégration de nuit (`integration/`) : les quinze outils, `/ready`, l'audit |
 | mode `service`, Basic, en direct vers un Atlas 2.1 livré dans une distribution Hadoop (TLS) | testé à la main : les outils, `/ready`, `--check --strict` |
 | mode `jwt`, échange de jetons avec Keycloak | l'échange est testé par l'intégration de nuit ; l'intégration n'a pas de Knox, donc Atlas refuse le jeton échangé, comme prévu |
-| mode `jwt` derrière une topologie Knox qui accepte un JWT porteur | non testé |
-| mode `service` derrière une topologie Knox pour clients d'API (Basic) | non testé |
+| mode `jwt` derrière une topologie Knox qui accepte un JWT porteur | testé (`integration/knox/`) : Knox 1.3 d'une distribution Hadoop, son fournisseur JWT lisant le JWKS de Keycloak, devant un Atlas 2.1 kerbérisé (SPNEGO et `doAs`) ; un utilisateur lit, un autre est refusé par Atlas, l'audit nomme chacun ; un jeton d'un autre émetteur, sans l'audience ou expiré est refusé ; une mauvaise autorité, Atlas arrêté derrière Knox, chacun avec son code `/ready` |
+| mode `service` derrière une topologie Knox pour clients d'API (Basic) | testé (`integration/knox/`), même montage : les outils, un 401 de Knox (`atlas_auth_failed`, compte mis en attente), un 403 d'Atlas, Atlas arrêté (`atlas_unavailable`) |
+| mode `impersonation` derrière Knox | sans objet : les topologies d'API de Knox prennent un mot de passe ou un JWT, pas SPNEGO, et Knox remplace le `doAs` qu'un client envoie par le sien (vérifié sur le cluster de `integration/knox/`) ; à utiliser en direct vers Atlas |
 | mode `impersonation` (Kerberos et `doAs`) | testé avec des doublures de SPNEGO et d'Atlas seulement ; pas contre un Atlas kerbérisé |
 | Apache Atlas 2.2 et 2.4 | non testés |
 
