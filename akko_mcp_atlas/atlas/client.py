@@ -71,7 +71,7 @@ import httpx
 
 from .. import __version__
 from ..audit import current_call, time_allowed
-from .account import HELD, AccountGuard
+from .account import HELD, AccountGuard, proves_account
 from .errors import (
     AtlasAnswerTooLarge,
     AtlasBadRequest,
@@ -492,7 +492,7 @@ class AtlasClient:
         if guard is not None:
             if response.status_code == 401:
                 guard.refused(401)
-            elif response.is_success:
+            elif proves_account(response.status_code):
                 guard.accepted()
         try:
             body = bytearray()

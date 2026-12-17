@@ -37,7 +37,9 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - A refused account is held: after a 401 to the server's own account (Basic or a Knox token),
   nothing is sent with it for 60 seconds, then twice as long after each refusal up to 15 minutes,
   or until its secret file changes, so that a wrong password cannot lock the account in the
-  directory behind Atlas. Metric `mcp_atlas_account_held`.
+  directory behind Atlas. Any answer that proves the account was authenticated (a 2xx, or a 4xx
+  other than 401 and 407, such as a 403 to the trial) releases it. Metric
+  `mcp_atlas_account_held`.
 - Every audit line carries `server` (`akko-mcp-atlas`), so that a store that keeps the trails of
   several MCP servers tells them apart; `docs/audit-schema-v2.json` declares it, required. The
   audit guide maps the fields of this server's line to those of akko-mcp-trino, and says why

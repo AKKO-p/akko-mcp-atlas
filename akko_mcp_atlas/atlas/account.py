@@ -7,9 +7,11 @@ failed binds), and the fault would outlive its fix. After a ``401`` to a request
 the account (Basic or a Knox token), `AccountGuard` holds every request of the account,
 without sending it: 60 seconds the first time, then twice as long after each new refusal, up
 to 15 minutes. When the hold ends, one request goes alone (a trial, of
-``ATLAS_TIMEOUT_SECONDS`` at most); the others wait until it is answered. A 2xx releases the
-account at once, and so does a change of the secret's file (``ATLAS_PASSWORD_FILE``,
-``ATLAS_KNOX_TOKEN_FILE``): a rotated secret is tried at once.
+``ATLAS_TIMEOUT_SECONDS`` at most); the others wait until it is answered. Any answer that
+proves the account was authenticated releases it at once (`proves_account`: a 2xx, or a 4xx
+other than 401 and 407, such as a 403 or a 404 to the trial), and so does a change of the
+secret's file (``ATLAS_PASSWORD_FILE``, ``ATLAS_KNOX_TOKEN_FILE``): a rotated secret is tried
+at once.
 
 A ``403`` does not hold the account: Atlas authenticated it, and refuses one object, or a
 caller of ``doAs``. Kerberos does not go through the guard: a refused negotiation fails on
@@ -32,6 +34,14 @@ HELD = (
     "atlas refused the server's account: nothing is sent with it until the hold ends or "
     "its secret changes (see the server's log)"
 )
+
+
+def proves_account(status: int) -> bool:
+    """Whether an answer of ``status`` to a request of the account proves that Atlas, or Knox
+    before it, authenticated the account: a 2xx, or a 4xx other than a refusal of the
+    credentials (401, or 407 from a proxy). A redirect (a login page) or a 5xx proves
+    nothing."""
+    return 200 <= status < 300 or (400 <= status < 500 and status not in (401, 407))
 
 
 class AccountGuard:
@@ -95,7 +105,8 @@ class AccountGuard:
             self._observe(1.0)
 
     def accepted(self) -> None:
-        """Atlas served a request of the account: it is no longer held."""
+        """Atlas authenticated a request of the account (`proves_account`): it is no longer
+        held."""
         with self._lock:
             if self._holds:
                 self._release("atlas accepts the server's account again")

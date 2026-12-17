@@ -152,8 +152,11 @@ def ping_atlas(
             if status in (401, 403):
                 if not account:
                     return  # reachable; only a caller's credentials go further
-                if status == 401 and guard is not None:
-                    guard.refused(status)
+                if guard is not None:
+                    if status == 401:
+                        guard.refused(status)
+                    else:  # a 403: authenticated, refused the version
+                        guard.accepted()
                 raise NotReady("atlas_auth_failed", f"atlas refused the account ({status})")
             if status != 200:  # a 5xx, or a redirect, which is never followed
                 failure = NotReady("atlas_unavailable", f"atlas answered {status}")

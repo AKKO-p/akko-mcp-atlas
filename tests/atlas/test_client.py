@@ -1068,3 +1068,36 @@ def test_kerberos_and_the_jwt_mode_have_no_account_to_hold():
     )
     assert client.guard is None
     asyncio.run(client.aclose())
+
+
+@pytest.mark.parametrize("status", [403, 404, 400])
+def test_a_trial_refused_an_object_still_releases_the_account(status):
+    """A 403 or a 404 to the trial comes after Atlas authenticated the account: released, the
+    next requests go at once instead of one per trial."""
+    from akko_mcp_atlas.atlas.account import AccountGuard
+
+    now = [1000.0]
+    guard = AccountGuard(clock=lambda: now[0])
+    client = AtlasClient(
+        settings(), transport=transport(lambda request: httpx.Response(status)), guard=guard
+    )
+    guard.refused(401)
+    now[0] += 60.0
+    run(client, (PATH, None, Credentials()))
+    assert guard.held() == 0.0
+
+
+@pytest.mark.parametrize("status", [302, 407, 500, 503])
+def test_a_redirect_a_proxy_refusal_or_a_5xx_proves_nothing(status):
+    from akko_mcp_atlas.atlas.account import AccountGuard, proves_account
+
+    assert not proves_account(status)
+    now = [1000.0]
+    guard = AccountGuard(clock=lambda: now[0])
+    client = AtlasClient(
+        settings(), transport=transport(lambda request: httpx.Response(status)), guard=guard
+    )
+    guard.refused(401)
+    now[0] += 60.0
+    run(client, (PATH, None, Credentials()))
+    assert guard.held() > 0  # the trial's window: the others still wait
