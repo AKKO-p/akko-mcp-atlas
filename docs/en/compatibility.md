@@ -8,7 +8,7 @@
 |---|---|
 | Python | 3.12, 3.13 (tested on both) |
 | Apache Atlas | 2.1 and 2.3, tested (see below); 2.2 and 2.4 serve the same REST v2 API, untested |
-| Apache Knox | optional; not yet tested against a running Knox (see below) |
+| Apache Knox | optional; tested against Knox 1.3 as a Hadoop distribution ships it (see below) |
 | Apache Atlas API | REST v2 (`/api/atlas/v2/...`) and `admin/version`, `admin/status`; `GET` only |
 | Identity providers | any OIDC provider that publishes a JWKS; OAuth 2.0 Token Exchange (RFC 8693) for the default `jwt` mode, such as Keycloak's standard token exchange |
 | Kerberos | MIT Kerberos, through `pyspnego` (the `kerberos` extra), for `impersonation` and a Kerberos service account |
@@ -25,8 +25,9 @@ of Atlas and Knox, and is to be checked on your cluster before you rely on it.
 | `service` mode, Basic, direct to Apache Atlas 2.3.0 (container) | tested by the nightly integration (`integration/`): the fifteen tools, `/ready`, the audit |
 | `service` mode, Basic, direct to an Atlas 2.1 shipped in a Hadoop distribution (TLS) | tested by hand: the tools, `/ready`, `--check --strict` |
 | `jwt` mode, token exchange with Keycloak | the exchange is tested by the nightly integration; the integration has no Knox, so Atlas refuses the exchanged token, as expected |
-| `jwt` mode through a Knox topology that accepts a Bearer JWT | not tested |
-| `service` mode through a Knox topology for API clients (Basic) | not tested |
+| `jwt` mode through a Knox topology that accepts a Bearer JWT | tested (`integration/knox/`): Knox 1.3 of a Hadoop distribution, its JWT provider reading Keycloak's JWKS, in front of a Kerberized Atlas 2.1 (SPNEGO and `doAs`); one user reads, another is refused by Atlas, the audit names each; a token of another issuer, without the audience or expired is refused; a wrong CA, Atlas stopped behind Knox, each with its `/ready` code |
+| `service` mode through a Knox topology for API clients (Basic) | tested (`integration/knox/`), same setup: the tools, a 401 of Knox (`atlas_auth_failed`, the account held), a 403 of Atlas, Atlas stopped (`atlas_unavailable`) |
+| `impersonation` mode through Knox | not applicable: Knox's API topologies take a password or a JWT, not SPNEGO, and Knox replaces the `doAs` a client sends with its own (checked by `integration/knox/`'s cluster); use it direct to Atlas |
 | `impersonation` mode (Kerberos and `doAs`) | tested with doubles of SPNEGO and of Atlas only; not against a Kerberized Atlas |
 | Apache Atlas 2.2 and 2.4 | not tested |
 
