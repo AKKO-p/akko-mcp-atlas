@@ -131,7 +131,11 @@ reads the `userName` Atlas answers:
 - that user: the server starts;
 - the server's own account, or any other user: it refuses to start, and says which;
 - a `403`: it refuses to start, and points at the proxy-user rule (`hosts` must hold the address
-  Atlas sees the requests come from: the node's or the egress address, not the pod's).
+  Atlas sees the requests come from: the node's or the egress address, not the pod's);
+- no answer (Atlas restarting, or down): it starts, but not ready. `/ready` answers
+  `atlas_doas_unchecked` and asks again at each probe; a call that acts as its caller is refused,
+  unsent, and asks again too. Once Atlas has served the check, the server serves; if Atlas then
+  refuses it, `/ready` stays at `atlas_doas_refused` and the log says why.
 
 This matters behind Knox. A Knox topology authenticates the server, then sends its own request
 to Atlas, with its own `doAs` or none: Atlas then serves every request as Knox's user or as the
