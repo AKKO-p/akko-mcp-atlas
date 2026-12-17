@@ -143,8 +143,12 @@ démarrage, et dans `--check --strict`, le serveur demande `GET /api/atlas/admin
 - le compte du serveur, ou tout autre utilisateur : il refuse de démarrer, et dit lequel des deux ;
 - un `403` : il refuse de démarrer, et désigne la règle d'utilisateur proxy (`hosts` doit contenir
   l'adresse d'où Atlas voit venir les requêtes : celle du nœud ou de sortie, pas celle du pod) ;
+- le KDC refuse le compte du serveur (un keytab sans les clés actuelles du principal, un mauvais
+  principal, des horloges décalées) : Atlas n'est pas interrogé ; il refuse de démarrer, et
+  désigne `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB` et les horloges ;
 - pas de réponse (Atlas redémarre, ou est en panne) : il démarre, mais n'est pas prêt. `/ready`
-  répond `atlas_doas_unchecked` et redemande à chaque sonde ; un appel qui agit au nom de son
+  répond `atlas_unreachable` tant qu'Atlas ne répond rien du tout, puis `atlas_doas_unchecked`
+  tant qu'Atlas répond sans avoir servi le contrôle, et redemande à chaque sonde ; un appel qui agit au nom de son
   appelant est refusé sans être envoyé, et redemande aussi. Dès qu'Atlas a servi le contrôle, le
   serveur sert ; si Atlas le refuse alors, `/ready` reste à `atlas_doas_refused` et le journal
   dit pourquoi.

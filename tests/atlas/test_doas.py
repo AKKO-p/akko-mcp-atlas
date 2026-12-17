@@ -26,7 +26,7 @@ from akko_mcp_atlas.atlas.errors import AtlasUnavailable
 from akko_mcp_atlas.atlas.settings import read_settings
 from akko_mcp_atlas.health import NotReady
 from tests.atlas.fake_spnego import install
-from tests.atlas.test_spnego import KERBEROS, negotiating
+from tests.atlas.test_spnego import KERBEROS, PREAUTH_FAILED, PRINCIPAL, Krb5Error, negotiating
 from tests.atlas_double import FakeAtlas, error
 from tests.tool_doubles import settings
 
@@ -129,6 +129,26 @@ def test_the_check_runs_in_the_impersonation_mode_only(monkeypatch, tmp_path):
     )
     nothing = httpx.MockTransport(lambda request: pytest.fail("no request in another mode"))
     assert impersonation_problem(settings(), nothing) == ""
+
+
+def test_a_keytab_the_kdc_refuses_points_at_the_keytab_not_at_the_proxy_rule(monkeypatch, tmp_path):
+    """A refused negotiation never reaches Atlas: the server does not start, and its reason
+    names the principal's settings, never the proxy-user rule, the principal or the keytab."""
+    fake = install(monkeypatch)
+    fake.fail = Krb5Error(f"Preauthentication failed for {PRINCIPAL}", PREAUTH_FAILED)
+    keytab = tmp_path / "k"
+    keytab.write_bytes(b"k")
+    env = {
+        **KERBEROS,
+        "ATLAS_KEYTAB": str(keytab),
+        "ATLAS_IDENTITY_MODE": "impersonation",
+        "ATLAS_IMPERSONATION_CHECK_USER": "probe",
+    }
+    never = httpx.MockTransport(lambda request: pytest.fail("nothing reaches Atlas"))
+    problem = impersonation_problem(read_settings(env), never)
+    assert "the KDC refused the server's own Kerberos account" in problem
+    assert "ATLAS_KEYTAB" in problem and "not the proxy-user rule" in problem
+    assert PRINCIPAL not in problem and str(keytab) not in problem
 
 
 def test_a_silent_atlas_leaves_the_check_undecided():
