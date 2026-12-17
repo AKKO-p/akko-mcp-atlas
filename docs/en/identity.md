@@ -103,6 +103,7 @@ export ATLAS_IDENTITY_MODE=impersonation
 export ATLAS_AUTH=kerberos
 export ATLAS_PRINCIPAL=mcp-atlas/mcp.example.com@EXAMPLE.COM
 export ATLAS_KEYTAB=/etc/security/keytabs/mcp-atlas.keytab
+export ATLAS_IMPERSONATION_CHECK_USER=mcp-atlas-check
 export ATLAS_URL=https://atlas.example.com:21443
 ```
 
@@ -115,11 +116,39 @@ atlas.proxyuser.mcp-atlas.users=*
 atlas.proxyuser.mcp-atlas.groups=analysts
 ```
 
+`hosts` is matched against the address Atlas sees the request come from, and that is rarely the
+pod's. On Kubernetes or OpenShift, a request that leaves the cluster usually carries the address
+of the node the pod runs on (source NAT), or the cluster's egress address when an egress IP or an
+egress gateway is set; a proxy or Knox in between shows its own address. Ask the network team
+which address leaves the cluster, or read it in Atlas's access log after one request, and list
+that address (all the nodes' addresses when there is no egress IP). A `doAs` refused only from
+some pods is a node missing from `hosts`.
+
 Narrow `hosts` to the addresses the server runs from, and `users` or `groups` to the users the
 agents may act for. Atlas honours `doAs` only on a request authenticated with Kerberos, as its
 code reads; verify on your target cluster that a request as the server's principal with
 `doAs=<a user>` is served as that user (the audit of an entity, or Ranger's audit, names it),
 and that a `doAs` outside the rule is refused.
+
+**The server checks that `doAs` reaches Atlas before it serves.** Set
+`ATLAS_IMPERSONATION_CHECK_USER` to a user the proxy-user rule allows, other than the principal
+(an account kept for this check, with no rights in Ranger, is the safest). At start, and in
+`--check --strict`, the server asks `GET /api/atlas/admin/session` with `doAs=<that user>` and
+reads the `userName` Atlas answers:
+
+- that user: the server starts;
+- the server's own account, or any other user: it refuses to start, and says which;
+- a `403`: it refuses to start, and points at the proxy-user rule (`hosts` must hold the address
+  Atlas sees the requests come from: the node's or the egress address, not the pod's);
+- no answer (Atlas restarting, or down): it starts, but not ready. `/ready` answers
+  `atlas_doas_unchecked` and asks again at each probe; a call that acts as its caller is refused,
+  unsent, and asks again too. Once Atlas has served the check, the server serves; if Atlas then
+  refuses it, `/ready` stays at `atlas_doas_refused` and the log says why.
+
+This matters behind Knox. A Knox topology authenticates the server, then sends its own request
+to Atlas, with its own `doAs` or none: Atlas then serves every request as Knox's user or as the
+server's account, never as the caller, and Ranger grants each caller what that account may
+read. Point `ATLAS_URL` at Atlas itself in this mode, or use the `jwt` mode through Knox.
 
 The negotiation is SPNEGO, with `pyspnego` (the `kerberos` extra, in the container image). Each
 negotiation reads the keytab into a cache of its own in memory and asks the KDC for a ticket.
@@ -145,12 +174,35 @@ request runs as that account, whoever calls: Atlas, Ranger and Atlas's own entit
 tell callers apart, and every caller reads what the account may read. The caller is still named
 in this server's audit line (`subject`), next to the account Atlas saw (`atlas_user`). Give the
 account read-only rights, and only on what every caller of this server may read. The server logs
-a warning at start, `--check` prints it, and every host receives it in the `instructions` of the
-MCP initialization:
+a warning at start, and `--check` prints it:
 
 ```text
 ATLAS_IDENTITY_MODE=service: every request reads Atlas as the account 'mcp-reader', whoever calls; Atlas and Ranger cannot tell callers apart
 ```
+
+Every host receives it too, in the `instructions` of the MCP initialization, without the
+account's name. A host, and the model it feeds, need to know that one account reads for every
+caller, not which one:
+
+```text
+ATLAS_IDENTITY_MODE=service: every request reads Atlas as one service account, whoever calls; Atlas and Ranger cannot tell callers apart
+```
+
+In this mode, leave out `search_dsl` and `get_entity_audit` unless every caller needs them:
+
+```bash
+export MCP_EXCLUDE_TOOLS=search_dsl,get_entity_audit
+```
+
+- **`search_dsl`.** A broad DSL query can keep Atlas's graph busy, and in this mode Atlas and
+  Ranger see only the account. A costly query, or a burst of them, cannot be tied to a caller on
+  Atlas's side, nor limited there for one caller.
+- **`get_entity_audit`.** The audit of an entity names the people who changed it, and when.
+  In this mode every caller reads it for every entity the account may read, whatever Ranger
+  grants the caller.
+
+`search_entities` answers the same needs as `search_dsl` for an agent: a name, a type, a
+classification or a term.
 
 A password or a Knox token is refused over plain `http` to another host, and over plain
 `http` to any host when `ATLAS_PROXY` carries it; Kerberos over `http` starts with a warning. Token verification stays on by default. To run without it, locally, also

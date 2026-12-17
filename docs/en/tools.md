@@ -18,7 +18,7 @@ Atlas client sends nothing but `GET`, whatever the arguments.
 | `entity` | `get_entity_audit` | the latest changes of one entity | `/v2/entity/{guid}/audit` |
 | `lineage` | `get_lineage` | where an entity's data comes from and goes | `/v2/lineage/{guid}` |
 | `glossary` | `list_glossaries` | the business glossaries, by pages | `/v2/glossary` |
-| `glossary` | `get_glossary` | one glossary, its terms and categories | `/v2/glossary/{guid}` |
+| `glossary` | `get_glossary` | one glossary, its terms and categories | `/v2/entity/guid/{guid}`, `/v2/glossary/{guid}/terms/headers`, `/v2/glossary/{guid}/categories/headers` |
 | `glossary` | `get_term` | one glossary term | `/v2/glossary/term/{guid}` |
 | `types` | `list_types` | the type definitions of a category | `/v2/types/typedefs/headers` |
 | `types` | `get_type` | one type definition | `/v2/types/typedef/name/{name}` |
@@ -269,8 +269,11 @@ there may be more.
 | `guid` | string | required | the glossary's GUID |
 | `offset` | integer | `0` | the first term and category to answer |
 
-The answer is the glossary with its `terms` and `categories`, each by `guid` and `name`,
-`MCP_MAX_RELATIONS` at a time: `next_offset` says where the next page starts.
+The answer is the glossary with its `terms` and `categories`, each by `guid` and `name`, sorted
+by name, `MCP_MAX_RELATIONS` at a time: `next_offset` says where the next page starts. Atlas
+pages them: each page asks for that page only, so a glossary of any size answers within
+`ATLAS_MAX_RESPONSE_BYTES`. The glossary itself is read as an entity without its relations,
+since Atlas's own glossary answer holds every term.
 
 ### get_term
 
