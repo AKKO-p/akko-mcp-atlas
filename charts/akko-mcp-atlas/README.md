@@ -131,12 +131,59 @@ Every value is commented in [values.yaml](values.yaml); the main ones:
 | `ca.configMap`, `ca.secret` | `ATLAS_CA_BUNDLE`, `ATLAS_TOKEN_EXCHANGE_VERIFY`, `SSL_CERT_FILE` | |
 | `auth.*` | `MCP_AUTH_*`, `MCP_JWKS_URL`, `MCP_OIDC_*`, `MCP_RESOURCE_URL`, `MCP_JWT_*` | door on |
 | `server.toolsets`, `server.tools`, `server.excludeTools` | `MCP_TOOLSETS`, `MCP_TOOLS`, `MCP_EXCLUDE_TOOLS` | every tool |
-| `limits.*` | `MCP_SEARCH_*`, `MCP_LINEAGE_*`, `MCP_CALL_TIMEOUT_SECONDS`... | the server's |
+| `limits.*` (call limits) | `MCP_MAX_CONCURRENT_CALLS*`, `MCP_RATE_LIMIT_*`, `MCP_CALL_TIMEOUT_SECONDS` | see [Call limits](#call-limits) |
+| `limits.*` (answer sizes) | `MCP_SEARCH_*`, `MCP_LINEAGE_*`, `MCP_MAX_RESULT_BYTES`... | the server's |
 | `shutdown.*`, `terminationGracePeriodSeconds` | `MCP_SHUTDOWN_*` | computed, 77 s |
 | `serviceMonitor.enabled` | a Prometheus Operator ServiceMonitor for `/metrics` | `false` |
 | `networkPolicy.enabled` | ingress and egress limited to the peers named | `false` |
 | `autoscaling.enabled`, `podDisruptionBudget.enabled` | HPA, PDB | `false` |
 | `resources` | requests and limits | 100m / 256Mi, limits 1 CPU / 1Gi |
+
+## Call limits
+
+Every tool call goes through the same gate in the pod, in this order: the caller's and the
+application's rate, then a slot among the calls at once. A refused call runs nothing and sends
+nothing to Atlas. The agent receives an MCP tool error (`isError: true`, inside an HTTP `200`)
+whose text is `{"error", "kind", "hint", "retry_after_seconds"}`; the audit writes one line
+`event: refused` with the reason; `mcp_atlas_request_refusals_total{reason=...}` counts it.
+
+| Value | Variable | Default | Past it | `kind`, `retry_after_seconds` | Audit `reason`, metric label |
+| --- | --- | --- | --- | --- | --- |
+| `limits.maxConcurrentCalls` | `MCP_MAX_CONCURRENT_CALLS` | 32 | refused at once, never queued | `busy`, 2 | `busy` |
+| `limits.maxConcurrentCallsPerCaller` | `MCP_MAX_CONCURRENT_CALLS_PER_CALLER` | 4 (0: off) | that caller only is refused | `busy`, 2 | `caller_busy` |
+| `limits.rateLimitCallerPerMinute`, `limits.rateLimitCallerBurst` | `MCP_RATE_LIMIT_CALLER_PER_MINUTE`, `MCP_RATE_LIMIT_CALLER_BURST` | 600, 60 (0: off) | refused | `rate_limited`, seconds until one more call passes | `rate_limited` |
+| `limits.rateLimitClientPerMinute`, `limits.rateLimitClientBurst` | `MCP_RATE_LIMIT_CLIENT_PER_MINUTE`, `MCP_RATE_LIMIT_CLIENT_BURST` | 0 (off), 600 | refused | `rate_limited`, as above | `rate_limited` |
+| `limits.callTimeoutSeconds` | `MCP_CALL_TIMEOUT_SECONDS` | 60 | the call is cancelled | `time_budget` | a `tool_call` line, `error_code: time_budget` |
+| `atlas.maxConcurrentRequests` | `ATLAS_MAX_CONCURRENT_REQUESTS` | 16 | the request waits for a slot, within the call's budget | none | none |
+
+The caller is the verified subject of the token (`auth.userClaim`); in `service` mode, a call
+without one counts as `atlas.user`. The application is the verified `client_id`; its limit is off
+by default because every user of one desktop host may share it. `mcp_atlas_tool_calls_in_flight`
+shows the slots in use.
+
+**Every one of these limits is per pod.** With N replicas, a caller may make N times the rate and
+run N times its share of calls at once, and a restarted pod starts with full buckets. They are the
+last line of defence, kept in memory with no shared store. A quota for the whole service, per
+identity, belongs to the gateway in front of the server, keyed on the verified token subject:
+[Security](../../docs/en/security.md#a-limit-for-the-whole-service-in-the-gateway) has an Envoy
+example.
+
+### Sizing
+
+- **Callers at once.** `maxConcurrentCalls / maxConcurrentCallsPerCaller` callers can each run
+  their full share at once: 32 / 4 = at least 8 callers on each pod, more when most of them run
+  one call at a time. Raise `maxConcurrentCalls` for more callers, not the share: a share above
+  4 lets one agent that fans out its calls crowd the others out.
+- **Atlas.** A call waits for one of the `atlas.maxConcurrentRequests` slots before each Atlas
+  request, within its budget. Keep `maxConcurrentCalls` near twice `maxConcurrentRequests` (32
+  and 16): calls between two requests, or shaping an answer, leave room for the others. Atlas
+  sees at most `replicas x atlas.maxConcurrentRequests` requests at once (6 x 16 = 96 with
+  [ci/production-values.yaml](ci/production-values.yaml)); size that against what Atlas serves.
+- **Memory** follows `atlas.maxConcurrentRequests`, not the calls: see [Memory](#memory). Raise
+  `resources` with it.
+- **Rate.** The caller's rate (600 a minute, 60 at once) stops a runaway agent and leaves room for
+  an agent that explores. With a gateway limit, keep the pod's at or above the gateway's, so that
+  the pod's binds only when the gateway is bypassed or down.
 
 ## Memory
 

@@ -128,8 +128,11 @@ sont exposés, les instructions envoyées aux hôtes MCP les listent.
 Chaque appel d'outil passe par la même porte : les limites de débit d'abord, puis une place parmi
 les appels simultanés, puis le budget de l'appel. Un appel que la porte refuse n'exécute rien :
 l'agent reçoit une erreur d'outil MCP (`isError: true`) dont le texte est
-`{"error", "kind", "hint"}`, `kind` valant `busy` ou `rate_limited` (avec `retry_after_seconds`),
-et l'audit écrit une ligne `refused`. Les limites sont tenues dans la mémoire de chaque
+`{"error", "kind", "hint", "retry_after_seconds"}`, `kind` valant `busy` ou `rate_limited`,
+et l'audit écrit une ligne `refused`. `retry_after_seconds` est le délai avant qu'un appel de
+plus passe pour `rate_limited`, et une courte pause fixe, 2 s, pour `busy` (une place se libère
+quand un appel en cours finit, ce que nul ne sait à l'avance) : un agent attend au moins ce
+délai, ajoute un aléa, et attend plus longtemps au deuxième refus. Les limites sont tenues dans la mémoire de chaque
 processus : lisez [Sécurité](security.md#limites-de-débit) pour ce que cela signifie avec
 plusieurs répliques.
 

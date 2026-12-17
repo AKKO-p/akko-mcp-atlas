@@ -246,7 +246,8 @@ def test_past_the_bound_a_call_is_refused_busy_at_once_never_queued():
     assert _payload(refused) == {
         "error": "1 tool calls already run on this server",
         "kind": "busy",
-        "hint": "Call again in a few seconds.",
+        "hint": "Call again in 2 s or more.",
+        "retry_after_seconds": 2,
     }
     assert first == '{"rows": 1}' and after == '{"rows": 2}'
     assert threads[0].startswith("mcp-tool"), "tools run in the gate's threads, not the SDK's"
@@ -326,7 +327,8 @@ def test_one_caller_past_its_share_is_refused_and_the_others_are_served():
         "error": "2 of your tool calls already run on this server, the most one caller may run "
         "at once",
         "kind": "busy",
-        "hint": "Wait for one of them to end, then call again.",
+        "hint": "Wait for one of them to end, then call again (in 2 s or more).",
+        "retry_after_seconds": 2,
     }
     assert (other, nameless, held, after) == ("{}", "{}", ["{}", "{}"], "{}")
     (refusal,) = (e for e in audit.events if isinstance(e, RefusalEvent))
