@@ -30,7 +30,7 @@ from akko_mcp_atlas.tooling import (
     error_answer,
     size,
 )
-from tests.tool_doubles import FakeMCP, in_request
+from tests.tool_doubles import FakeMCP, answered, in_request
 
 
 def test_dumps_is_compact_and_keeps_non_ascii():
@@ -194,7 +194,7 @@ def test_a_call_past_its_budget_answers_a_time_budget_error():
         return '{"rows": [1]}'
 
     late = audited(audit, slow, budget_seconds=0.01, gate=_gate(grace_seconds=1.0))
-    out = json.loads(run_tool(late))
+    out = json.loads(answered(run_tool(late)))
     assert out["kind"] == "time_budget" and "nothing it gathered" in out["error"]
 
     async def stuck():
@@ -202,7 +202,7 @@ def test_a_call_past_its_budget_answers_a_time_budget_error():
 
     never = audited(audit, stuck, budget_seconds=0.01, gate=_gate(grace_seconds=0.01))
     started = time.monotonic()
-    assert json.loads(run_tool(never))["kind"] == "time_budget"
+    assert json.loads(answered(run_tool(never)))["kind"] == "time_budget"
     assert time.monotonic() - started < 2
     assert [e.error for e in audit.events] == ["CallTimeout", "CallTimeout"]
 
