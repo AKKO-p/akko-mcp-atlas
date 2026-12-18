@@ -130,6 +130,11 @@ SEARCH = ("search_entities", {"type_name": "hive_table", "limit": 5})
 def phase_up() -> None:
     # Knox's token topology, called straight: the issuer, the audience and the expiry it checks.
     reader_atlas = token(READER, "atlas-cli")
+    check(
+        "the provider's token names the user in sub, the claim Knox and the server read by default",
+        claims(reader_atlas).get("sub") == READER and claims(token(READER, "mcp-host")).get("sub") == READER,
+        claims(reader_atlas).get("sub"),
+    )
     r = knox(reader_atlas)
     check(
         "knox token topology: a Bearer of the provider, audience atlas, is served as the user",
