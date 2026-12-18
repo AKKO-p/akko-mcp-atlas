@@ -24,7 +24,7 @@ from akko_mcp_atlas.health import NotReady
 from tests.atlas.fake_spnego import install
 from tests.tool_doubles import SERVICE_ENV, core_config, settings
 
-JWT_ENV = {"ATLAS_URL": "https://atlas.example:31443", "ATLAS_IDENTITY_MODE": "jwt"}
+JWT_ENV = {"ATLAS_URL": "https://atlas.example:21443", "ATLAS_IDENTITY_MODE": "jwt"}
 
 
 def _check(capsys, config=None, **kw):
@@ -287,7 +287,7 @@ def test_strict_asks_atlas_whether_it_honours_the_doas(capsys, monkeypatch, tmp_
     keytab = tmp_path / "k"
     keytab.write_bytes(b"k")
     env = {
-        "ATLAS_URL": "https://atlas.example:31443",
+        "ATLAS_URL": "https://atlas.example:21443",
         "ATLAS_IDENTITY_MODE": "impersonation",
         "ATLAS_IMPERSONATION_CHECK_USER": "probe",
         "ATLAS_AUTH": "kerberos",

@@ -203,7 +203,7 @@ def test_ready_200_when_atlas_is_active():
 
 
 def test_ready_503_when_atlas_is_down_says_a_code_never_the_exception():
-    app = build_health_app(_ready(ConnectionRefusedError("atlas.internal:31443 refused")))
+    app = build_health_app(_ready(ConnectionRefusedError("atlas.internal:21443 refused")))
     r = TestClient(app).get("/ready")
     assert r.status_code == 503
     assert r.json() == {"status": "error", "reason": "atlas_unreachable"}
@@ -291,7 +291,7 @@ def _atlas(*answers, seen=None):
     return httpx.MockTransport(handle)
 
 
-_TWO = "https://a1.example:31443,https://a2.example:31443"
+_TWO = "https://a1.example:21443,https://a2.example:21443"
 
 
 _ACTIVE = {"Status": "ACTIVE"}
@@ -304,8 +304,8 @@ def test_an_active_atlas_is_ready_asked_with_the_account():
     answers = (httpx.Response(200, json=_ACTIVE), httpx.Response(200, json=_VERSION))
     assert ping_atlas(settings(), 1.0, transport=_atlas(*answers, seen=seen)) is None
     status, version = seen
-    assert str(status.url) == "https://atlas.example:31443/api/atlas/admin/status"
-    assert str(version.url) == "https://atlas.example:31443/api/atlas/admin/version"
+    assert str(status.url) == "https://atlas.example:21443/api/atlas/admin/status"
+    assert str(version.url) == "https://atlas.example:21443/api/atlas/admin/version"
     for request in seen:
         assert request.headers["authorization"] == httpx.BasicAuth("svc", "pw")._auth_header
         assert request.headers["user-agent"] == USER_AGENT

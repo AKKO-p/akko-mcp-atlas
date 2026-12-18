@@ -23,7 +23,7 @@ from tests.atlas_double import FakeAtlas
 
 # A service account over https, and the Trino catalog hive mapped to the cluster cm.
 SERVICE_ENV = {
-    "ATLAS_URL": "https://atlas.example:31443",
+    "ATLAS_URL": "https://atlas.example:21443",
     "ATLAS_IDENTITY_MODE": "service",
     "ATLAS_USER": "svc",
     "ATLAS_PASSWORD": "pw",

@@ -22,7 +22,7 @@ from akko_mcp_atlas.identity import (
 from tests.atlas.fake_spnego import install
 from tests.tool_doubles import settings
 
-HTTPS = "https://atlas.example:31443"
+HTTPS = "https://atlas.example:21443"
 
 
 class Exchange:
