@@ -8,7 +8,7 @@
 # The run starts, in NAMESPACE, a disposable Keycloak (two realms: `integration`, whose tokens
 # Knox accepts, and `other`, an issuer Knox does not know), five servers and a check pod, then
 # runs check.py in three phases:
-#   up    Knox's token topology called straight (issuer, audience, expiry); the jwt mode (each
+#   up    Knox's token topology called straight (issuer, audience, expiry, doAs); the jwt mode (each
 #         caller with their own rights, Atlas refusing one of them); the service mode (Basic);
 #         a 401 of Knox, a 403 of Atlas and a wrong CA, each with its /ready code;
 #   down  Atlas stopped behind Knox (ATLAS_STOP_CMD), when given;
@@ -23,8 +23,8 @@
 #   NAMESPACE           where the run's objects live; Knox reads the JWKS there
 #   KNOX_URL            https://<knox>:8443/gateway
 #   KNOX_CA_FILE        the CA that signed Knox's certificate
-#   API_TOPOLOGY        Basic topology (default cdp-proxy-api)
-#   TOKEN_TOPOLOGY      JWT topology (default cdp-proxy-token)
+#   API_TOPOLOGY        Basic topology (the name Knox gives it)
+#   TOKEN_TOPOLOGY      JWT topology (the name Knox gives it)
 #   IDP_NAME            the Keycloak's Service name (default knox-it-idp)
 #   IDP_TLS_SECRET      a kubernetes.io/tls Secret in NAMESPACE for that name
 #   IDP_CA_FILE         the CA that signed it
@@ -40,8 +40,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 : "${NAMESPACE:?}" "${KNOX_URL:?}" "${KNOX_CA_FILE:?}" "${IDP_TLS_SECRET:?}" "${IDP_CA_FILE:?}"
 : "${READER:?}" "${DENIED:?}" "${SERVICE_USER:?}" "${SERVICE_PASSWORD_FILE:?}" "${DENIED_PASSWORD_FILE:?}" "${MCP_IMAGE:?}"
-API_TOPOLOGY=${API_TOPOLOGY:-cdp-proxy-api}
-TOKEN_TOPOLOGY=${TOKEN_TOPOLOGY:-cdp-proxy-token}
+: "${API_TOPOLOGY:?}" "${TOKEN_TOPOLOGY:?}"
 IDP_NAME=${IDP_NAME:-knox-it-idp}
 KEYCLOAK_IMAGE=${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85}
 LABEL=app.kubernetes.io/part-of=mcp-knox-it

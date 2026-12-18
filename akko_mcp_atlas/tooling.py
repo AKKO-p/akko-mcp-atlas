@@ -41,7 +41,7 @@ from .audit import (
     reset_current_request_id,
     set_current_request_id,
 )
-from .errors import TIME_BUDGET, explain_error
+from .errors import TIME_BUDGET, explain_error, tool_error
 from .execution import LATE, CallGate, Refusal, default_gate
 from .identity import current_principal
 from .spans import call_ended
@@ -355,7 +355,9 @@ def audited(
     (``busy``, ``rate_limited``) answers an MCP tool error and leaves a `RefusalEvent`; a
     call whose client stopped waiting is cancelled and its line says ``cancelled``. With
     ``MCP_AUDIT_REQUIRED=true``, an answer whose line cannot be written is replaced by an
-    ``audit_unavailable`` error. The wrapper is a coroutine function, whatever ``fn``."""
+    ``audit_unavailable`` error. Every error, the tool's own ``{"error": …}`` included,
+    reaches the agent as an MCP tool error (`tool_error`): ``isError: true``, its JSON as the
+    text, no structured content. The wrapper is a coroutine function, whatever ``fn``."""
     tool = name or fn.__name__
     is_async = inspect.iscoroutinefunction(fn)
 
@@ -367,7 +369,9 @@ def audited(
         if isinstance(out, Refusal):
             return out.result()
         unaudited = await runner.unaudited(mark)
-        return out if unaudited is None else unaudited.result()
+        if unaudited is not None:
+            return unaudited.result()
+        return out if _error_of(out) is None else tool_error(out)
 
     async def audited_call(runner: CallGate, args: tuple, kwargs: dict[str, Any]) -> Any:
         with _Call(audit, tool, budget_seconds, max_names, identity_mode) as call:

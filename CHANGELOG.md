@@ -13,15 +13,72 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   Keycloak with two realms, five servers (`jwt`, `service`, a wrong password, an account Atlas
   refuses, a wrong CA) and checks in three phases (Atlas running, stopped behind Knox, started
   again). It proves the `jwt` mode through a JWT topology and the `service` mode through a Basic
-  topology, each failure with its `/ready` code, the audit of each caller, and that no token or
-  secret reaches the logs. The compatibility guide lists both modes as tested through Knox, and
-  says why the `impersonation` mode does not apply through it.
+  topology, each failure with its `/ready` code, the audit of each caller, that a `doAs` a client
+  sends to Knox does not change whom Atlas serves, and that no token or secret reaches the logs.
+  The compatibility guide lists both modes as tested through Knox, and says why the
+  `impersonation` mode does not apply through it.
 
 ### Documentation
 
 - The operations guide says when `/ready` stays ready while the tools fail (the `jwt` mode behind
   Knox, a service account Atlas refuses) and what to watch instead: `mcp_atlas_requests_total`
   by `outcome`, `mcp_atlas_tool_calls_total{outcome="error"}`, and the audit `error` of each call.
+
+### Changed (tool errors)
+
+- Every error a tool answers is an MCP tool error (`isError: true`), as the MCP specification
+  asks of a tool execution error ("reported in tool results with `isError: true`", revision
+  2026-07-28, [Error Handling](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling)):
+  an error Atlas answered (`not_found`, `permission`, `too_large`, `unavailable`), an argument
+  the server refused (`invalid_argument`), a call past its budget (`time_budget`), for a
+  built-in tool and a tool a plugin adds alike. Only the refusals of the gate (`busy`,
+  `rate_limited`, `audit_unavailable`) carried it before. The text is the same JSON, with the
+  same `kind`; an error carries no `structuredContent`, even from a tool that declares an output
+  schema. One function makes every error, `akko_mcp_atlas.errors.tool_error`. The audit line,
+  the metrics and the span of such a call do not change. akko-mcp-trino does the same.
+- A client that reads the JSON of the error without looking at `isError` is not affected. A
+  client that took `isError: true` to mean "the server refused the call before running it" must
+  read `kind`: `busy`, `rate_limited` and `audit_unavailable` are those refusals, every other
+  kind is an error of the call itself.
+
+### Documentation (audit)
+
+- Over streamable HTTP without a session (`MCP_STATELESS_HTTP=true`, the default),
+  `mcp_session` is empty on the `refused` line of a tool call too, and so is `mcp_client` for a
+  client of the 2025-11-25 revision ([Audit](docs/en/audit.md#a-refused-request)).
+
+### Fixed (impersonation check)
+
+- When the KDC refuses the server's own Kerberos account (a keytab without the principal's
+  current keys, a wrong principal, clocks apart), the server still refuses to start, but its
+  reason now says so and points at `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB` and the clocks. It pointed at
+  the proxy-user rule, as for a `403` of Atlas, though Atlas was never asked. The refusal is a
+  `KerberosRefused`, a kind of `AtlasRefused`: the tools answer `permission` as before.
+- The identity and operations guides say what `/ready` answers while Atlas is silent in the
+  `impersonation` mode: `atlas_unreachable` while Atlas answers nothing at all, and
+  `atlas_doas_unchecked` while it answers without having served the check. They said
+  `atlas_doas_unchecked` for both.
+
+### Added (tests against a running Atlas)
+
+- `integration/cluster/run.sh` checks the server in the `service` mode against an Atlas you
+  run (`ATLAS_TARGET`, `ATLAS_USER`, `ATLAS_PASSWORD_FILE`): the tools, `/ready`, the account
+  held after a `401` and released at once when its secret file changes (no request reaches Atlas
+  meanwhile), the limits per caller (`caller_busy`) and per pod (`busy`), with
+  `retry_after_seconds: 2`, each audit line against `docs/audit-schema-v2.json`, the refusals
+  `unknown_tool` and `invalid_arguments` with their `rpc_id`, session, client, token and trace,
+  `X-Request-Id` kept only from a trusted proxy and sent to Atlas, and no secret in any log.
+- `integration/kerberos/run.sh` checks the `impersonation` mode against a Kerberized Atlas it
+  starts with a KDC of its own (Apache Atlas 2.3.0 by default, another image by `ATLAS_IMAGE`):
+  `doAs` honoured, each caller served as themself; no start when `doAs` is not honoured or the
+  KDC refuses the keytab; up and not ready while Atlas is silent, ready once it answers.
+- `integration/helm/openshift.sh` builds the UBI 9 image in an OpenShift project (BuildConfig,
+  Docker strategy, from the wheelhouse), installs the chart in the `service` mode with its
+  defaults, and checks the SCC `restricted-v2`, a uid other than root, a read-only root
+  filesystem, `/health` 200, and fail-closed with nothing to reach: `/ready` 503
+  `atlas_unreachable`, the MCP port 401 without a token, no restart.
+- The compatibility page lists what they proved: the first against an Atlas 2.1 shipped in a
+  Hadoop distribution, the second against it and against Apache Atlas 2.3.0.
 
 ### Changed (call limits)
 
@@ -70,8 +127,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   A Knox topology in between, which serves every request as another account, refuses the start
   instead of granting every caller that account's rights unseen. `--check --strict` runs the same
   check. An Atlas that does not answer (a restart, an outage) does not stop the start: the
-  server starts not ready (`/ready`: `atlas_doas_unchecked`), and no call acts as its caller
-  until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
+  server starts not ready (`/ready`: `atlas_unreachable`, then `atlas_doas_unchecked`), and no
+  call acts as its caller until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
   `ATLAS_IMPERSONATION_CHECK_USER` (chart: `atlas.impersonationCheckUser`) is required in this
   mode and must not be the principal.
 
