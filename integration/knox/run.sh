@@ -18,7 +18,8 @@
 #
 # What the cluster must provide (Knox's token topology must already name this run's issuer,
 # https://$IDP_NAME.$NAMESPACE.svc.cluster.local:8443/realms/integration, and trust the CA that
-# signed IDP_TLS_SECRET):
+# signed IDP_TLS_SECRET; it keeps Knox's defaults, the user in sub and RS256, and the run's realm
+# puts the user name in sub):
 #   NAMESPACE           where the run's objects live; Knox reads the JWKS there
 #   KNOX_URL            https://<knox>:8443/gateway
 #   KNOX_CA_FILE        the CA that signed Knox's certificate
@@ -74,6 +75,15 @@ base = json.load(open("../keycloak-realm.json"))
 for u, name in zip(base["users"], (reader, denied)):
     u["username"], u["email"] = name, f"{name}@integration.example.com"
 clients = {c["clientId"]: c for c in base["clients"]}
+# sub = the user name, as Knox reads it by default (knox.token.principal.claim sub) and as the
+# server reads it by default (MCP_JWT_USER_CLAIM sub): a mapper of the user name to sub, and no
+# "basic" client scope, whose sub is Keycloak's internal id (a UUID).
+for c in base["clients"]:
+    c.setdefault("protocolMappers", []).append({
+        "name": "sub-username", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-property-mapper",
+        "config": {"user.attribute": "username", "claim.name": "sub", "jsonType.label": "String",
+                   "access.token.claim": "true", "id.token.claim": "true", "introspection.token.claim": "true"}})
+    c["defaultClientScopes"] = ["profile", "roles", "web-origins", "acr"]
 for name in ("mcp-host", "atlas-cli"):  # tokens that expire in 20 s, for the expiry checks
     short = copy.deepcopy(clients[name])
     short["clientId"] = f"{name}-short"
@@ -142,7 +152,6 @@ server() {  # server <name> <mode> <topology> <CA file in knox-it-certs> [extra 
             - { name: MCP_JWKS_URL, value: \"$ISSUER/protocol/openid-connect/certs\" }
             - { name: MCP_OIDC_ISSUER, value: \"$ISSUER\" }
             - { name: MCP_OIDC_AUDIENCE, value: akko-mcp-atlas }
-            - { name: MCP_JWT_USER_CLAIM, value: preferred_username }
             - { name: MCP_LOG_FORMAT, value: json }
             - { name: MCP_READY_CACHE_SECONDS, value: \"0\" }"
   for kv in "$@"; do env="$env
