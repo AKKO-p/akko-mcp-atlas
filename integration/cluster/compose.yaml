@@ -1,0 +1,140 @@
+# The checks of akko-mcp-atlas against an Atlas of a cluster, in the service mode. Started by
+# run.sh, which says what to give it. Nothing is published on the host.
+#
+# The servers run in the network namespace of a relay (network_mode: service:relay), as
+# sidecars would in a pod, and reach Atlas at http://localhost:<port>: the relay forwards to
+# ATLAS_TARGET. Port 21000 forwards at once, 21001 after 2 seconds (so that calls overlap, for
+# the limits), 21002 at once, for the server whose account starts with a wrong password. The
+# relay logs each request's method, path and X-Request-Id, never a query or another header.
+
+name: ${COMPOSE_PROJECT_NAME:-akko-mcp-atlas-cluster}
+
+include:
+  - ../door.yaml
+
+x-defaults: &defaults
+  restart: "no"
+  security_opt: ["no-new-privileges:true"]
+
+x-mcp: &mcp
+  <<: *defaults
+  image: ${MCP_IMAGE:-akko-mcp-atlas:integration}
+  pull_policy: never
+  network_mode: "service:relay"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  depends_on:
+    relay: {condition: service_healthy}
+    keycloak: {condition: service_healthy}
+  mem_limit: 256m
+
+x-door: &door
+  MCP_JWKS_URL: https://keycloak:8443/realms/integration/protocol/openid-connect/certs
+  SSL_CERT_FILE: /certs/ca.crt
+  MCP_OIDC_ISSUER: https://keycloak:8443/realms/integration
+  MCP_OIDC_AUDIENCE: akko-mcp-atlas
+  MCP_JWT_USER_CLAIM: preferred_username
+  ATLAS_IDENTITY_MODE: service
+  ATLAS_USER: ${ATLAS_USER:?the Atlas account, see run.sh}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${IT_SUBNET:-10.231.0.0/24}
+
+services:
+  relay:
+    <<: *defaults
+    image: ${MCP_IMAGE:-akko-mcp-atlas:integration}
+    pull_policy: never
+    entrypoint: ["python", "-I", "/integration/cluster/relay.py"]
+    environment:
+      ATLAS_TARGET: ${ATLAS_TARGET:?host:port of Atlas, see run.sh}
+      RELAY_PORTS: "21000,21001:2,21002"
+    volumes:
+      - ./relay.py:/integration/cluster/relay.py:ro
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import socket; socket.create_connection(('127.0.0.1', 21002), 2)"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    mem_limit: 64m
+
+  # The plain server: Basic, the account's password from a file. Stateful, so that its audit
+  # lines name the MCP session and the client the host declared at initialization (stateless,
+  # the default, keeps neither from one request to the next).
+  mcp-service:
+    <<: *mcp
+    environment:
+      <<: *door
+      MCP_STATELESS_HTTP: "false"
+      ATLAS_URL: http://localhost:21000
+      ATLAS_PASSWORD_FILE: /secret/atlas-password
+    volumes:
+      - certs:/certs:ro
+      - ${WORK:?set by run.sh}/secret:/secret:ro
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3001/ready')"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # The limits: 6 calls at once in the pod (4 per caller, the default), Atlas answers after
+  # 2 seconds; the run's network is a trusted proxy, whose X-Request-Id the server keeps.
+  mcp-limits:
+    <<: *mcp
+    environment:
+      <<: *door
+      MCP_PORT: "3100"
+      MCP_HEALTH_PORT: "3101"
+      ATLAS_URL: http://localhost:21001
+      ATLAS_PASSWORD_FILE: /secret/atlas-password
+      MCP_MAX_CONCURRENT_CALLS: "6"
+      MCP_TRUSTED_PROXIES: ${IT_SUBNET:-10.231.0.0/24}
+      MCP_READY_TIMEOUT_SECONDS: "8"
+    volumes:
+      - certs:/certs:ro
+      - ${WORK}/secret:/secret:ro
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3101/ready', timeout=9)"]
+      interval: 3s
+      timeout: 10s
+      retries: 40
+
+  # The account held after a 401: its password file starts wrong; the check rewrites it.
+  # No health check: it is not ready until then.
+  mcp-locked:
+    <<: *mcp
+    environment:
+      <<: *door
+      MCP_PORT: "3200"
+      MCP_HEALTH_PORT: "3201"
+      ATLAS_URL: http://localhost:21002
+      ATLAS_PASSWORD_FILE: /lock/password
+    volumes:
+      - certs:/certs:ro
+      - ${WORK}/lock:/lock:ro
+
+  check:
+    <<: *defaults
+    image: ${MCP_IMAGE:-akko-mcp-atlas:integration}
+    pull_policy: never
+    profiles: ["check"]
+    entrypoint: ["python", "-I", "/integration/cluster/check.py"]
+    environment:
+      INTEGRATION_PASSWORD: ${INTEGRATION_PASSWORD}
+      ATLAS_USER: ${ATLAS_USER}
+      EXPECT_ATLAS_VERSION: ${EXPECT_ATLAS_VERSION:-}
+    volumes:
+      - ../live.py:/integration/live.py:ro
+      - ./check.py:/integration/cluster/check.py:ro
+      - ../../docs/audit-schema-v2.json:/docs/audit-schema-v2.json:ro
+      - certs:/certs:ro
+      - ${WORK}/secret:/secret:ro
+      - ${WORK}/lock:/lock
+      - ${WORK}/out:/out
+    mem_limit: 128m
