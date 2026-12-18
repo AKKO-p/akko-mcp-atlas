@@ -144,9 +144,13 @@ reads the `userName` Atlas answers:
 - the server's own account, or any other user: it refuses to start, and says which;
 - a `403`: it refuses to start, and points at the proxy-user rule (`hosts` must hold the address
   Atlas sees the requests come from: the node's or the egress address, not the pod's);
+- the KDC refuses the server's own account (a keytab without the principal's current keys, a
+  wrong principal, clocks apart): Atlas is not asked; it refuses to start, and points at
+  `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB` and the clocks;
 - no answer (Atlas restarting, or down): it starts, but not ready. `/ready` answers
-  `atlas_doas_unchecked` and asks again at each probe; a call that acts as its caller is refused,
-  unsent, and asks again too. Once Atlas has served the check, the server serves; if Atlas then
+  `atlas_unreachable` while Atlas answers nothing at all, then `atlas_doas_unchecked` while Atlas
+  answers but has not served the check, and asks again at each probe; a call that acts as its
+  caller is refused, unsent, and asks again too. Once Atlas has served the check, the server serves; if Atlas then
   refuses it, `/ready` stays at `atlas_doas_refused` and the log says why.
 
 This matters behind Knox. A Knox topology authenticates the server, then sends its own request

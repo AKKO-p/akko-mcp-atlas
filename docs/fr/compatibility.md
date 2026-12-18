@@ -18,17 +18,21 @@
 ## Ce qui a été testé, et ce qui ne l'a pas été
 
 Seul ce qui a tourné contre un vrai Atlas est indiqué comme testé. Le reste suit l'API documentée
-d'Atlas et de Knox, et reste à vérifier sur votre cluster avant de s'y fier.
+d'Atlas et de Knox, et reste à vérifier sur votre cluster avant de s'y fier. Les contrôles de
+`integration/cluster/` (un Atlas que vous faites tourner) et de `integration/kerberos/` (un Atlas
+kerbérisé que l'essai démarre) se rejouent par leur `run.sh`, dont l'en-tête dit quoi lui donner.
 
 | Montage | État |
 |---|---|
 | mode `service`, Basic, en direct vers Apache Atlas 2.3.0 (conteneur) | testé par l'intégration de nuit (`integration/`) : les quinze outils, `/ready`, l'audit |
 | mode `service`, Basic, en direct vers un Atlas 2.1 livré dans une distribution Hadoop (TLS) | testé à la main : les outils, `/ready`, `--check --strict` |
+| mode `service`, Basic, vers un Atlas 2.1 en service livré dans une distribution Hadoop (http simple, par un relais en boucle locale) | testé par `integration/cluster/` : les outils, `/ready`, le compte retenu après un `401` et libéré quand son fichier de secret change, les limites par appelant et par pod, l'audit contre son schéma, `X-Request-Id` |
 | mode `jwt`, échange de jetons avec Keycloak | l'échange est testé par l'intégration de nuit ; l'intégration n'a pas de Knox, donc Atlas refuse le jeton échangé, comme prévu |
 | mode `jwt` derrière une topologie Knox qui accepte un JWT porteur | testé (`integration/knox/`) : Knox 1.3 d'une distribution Hadoop, son fournisseur JWT lisant le JWKS de Keycloak, devant un Atlas 2.1 kerbérisé (SPNEGO et `doAs`) ; un utilisateur lit, un autre est refusé par Atlas, l'audit nomme chacun ; un jeton d'un autre émetteur, sans l'audience ou expiré est refusé ; une mauvaise autorité, Atlas arrêté derrière Knox, chacun avec son code `/ready` |
 | mode `service` derrière une topologie Knox pour clients d'API (Basic) | testé (`integration/knox/`), même montage : les outils, un 401 de Knox (`atlas_auth_failed`, compte mis en attente), un 403 d'Atlas, Atlas arrêté (`atlas_unavailable`) |
-| mode `impersonation` derrière Knox | sans objet : les topologies d'API de Knox prennent un mot de passe ou un JWT, pas SPNEGO, et Knox remplace le `doAs` qu'un client envoie par le sien (vérifié sur le cluster de `integration/knox/`) ; à utiliser en direct vers Atlas |
-| mode `impersonation` (Kerberos et `doAs`) | testé avec des doublures de SPNEGO et d'Atlas seulement ; pas contre un Atlas kerbérisé |
+| mode `impersonation` derrière Knox | sans objet : les topologies d'API de Knox prennent un mot de passe ou un JWT, pas SPNEGO, et Knox remplace le `doAs` qu'un client envoie par le sien (vérifié par `integration/knox/`) ; à utiliser en direct vers Atlas |
+| mode `impersonation` (Kerberos et `doAs`), en direct vers un Apache Atlas 2.3.0 kerbérisé et vers un Atlas 2.1 kerbérisé livré dans une distribution Hadoop (conteneurs, boucle locale) | testé par `integration/kerberos/` : `doAs` honoré (chaque appelant servi en son nom), non honoré (aucune règle de proxy, un utilisateur que la règle exclut) et keytab refusé (pas de démarrage), Atlas muet (démarré, pas prêt), Atlas en retard (prêt dès qu'il répond), l'audit |
+| la chart sur OpenShift 4.22, SCC `restricted-v2`, image UBI 9 construite dans le projet | testé par `integration/helm/openshift.sh` : le pod tourne, pas en root, `/health` 200, et refus par défaut sans Atlas à joindre (`/ready` 503 `atlas_unreachable`, le port MCP 401 sans jeton) ; pas encore relié à un Atlas sur OpenShift |
 | Apache Atlas 2.2 et 2.4 | non testés |
 
 ## Adresses
