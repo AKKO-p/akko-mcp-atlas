@@ -187,7 +187,7 @@ Ces points n'existent qu'avec les transports HTTP, sur le port de santé (`MCP_H
   | `atlas_timeout` | aucune réponse en `MCP_READY_TIMEOUT_SECONDS` |
   | `atlas_unreachable` | un nom qui ne se résout pas, une connexion refusée |
   | `atlas_error` | tout le reste |
-  | `atlas_doas_unchecked` | mode `impersonation` : Atlas n'a pas encore répondu au contrôle de `doAs` |
+  | `atlas_doas_unchecked` | mode `impersonation` : Atlas répond, mais n'a pas encore répondu au contrôle de `doAs` (un Atlas qui ne répond rien donne `atlas_unreachable`) |
   | `atlas_doas_refused` | mode `impersonation` : Atlas a répondu au contrôle, et n'honore pas `doAs` |
   | `audit_unavailable` | avec `MCP_AUDIT_REQUIRED=true`, tant que l'audit ne peut pas être écrit |
 

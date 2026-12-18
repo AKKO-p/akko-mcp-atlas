@@ -29,6 +29,39 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   `mcp_session` is empty on the `refused` line of a tool call too, and so is `mcp_client` for a
   client of the 2025-11-25 revision ([Audit](docs/en/audit.md#a-refused-request)).
 
+### Fixed (impersonation check)
+
+- When the KDC refuses the server's own Kerberos account (a keytab without the principal's
+  current keys, a wrong principal, clocks apart), the server still refuses to start, but its
+  reason now says so and points at `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB` and the clocks. It pointed at
+  the proxy-user rule, as for a `403` of Atlas, though Atlas was never asked. The refusal is a
+  `KerberosRefused`, a kind of `AtlasRefused`: the tools answer `permission` as before.
+- The identity and operations guides say what `/ready` answers while Atlas is silent in the
+  `impersonation` mode: `atlas_unreachable` while Atlas answers nothing at all, and
+  `atlas_doas_unchecked` while it answers without having served the check. They said
+  `atlas_doas_unchecked` for both.
+
+### Added (tests against a running Atlas)
+
+- `integration/cluster/run.sh` checks the server in the `service` mode against an Atlas you
+  run (`ATLAS_TARGET`, `ATLAS_USER`, `ATLAS_PASSWORD_FILE`): the tools, `/ready`, the account
+  held after a `401` and released at once when its secret file changes (no request reaches Atlas
+  meanwhile), the limits per caller (`caller_busy`) and per pod (`busy`), with
+  `retry_after_seconds: 2`, each audit line against `docs/audit-schema-v2.json`, the refusals
+  `unknown_tool` and `invalid_arguments` with their `rpc_id`, session, client, token and trace,
+  `X-Request-Id` kept only from a trusted proxy and sent to Atlas, and no secret in any log.
+- `integration/kerberos/run.sh` checks the `impersonation` mode against a Kerberized Atlas it
+  starts with a KDC of its own (Apache Atlas 2.3.0 by default, another image by `ATLAS_IMAGE`):
+  `doAs` honoured, each caller served as themself; no start when `doAs` is not honoured or the
+  KDC refuses the keytab; up and not ready while Atlas is silent, ready once it answers.
+- `integration/helm/openshift.sh` builds the UBI 9 image in an OpenShift project (BuildConfig,
+  Docker strategy, from the wheelhouse), installs the chart in the `service` mode with its
+  defaults, and checks the SCC `restricted-v2`, a uid other than root, a read-only root
+  filesystem, `/health` 200, and fail-closed with nothing to reach: `/ready` 503
+  `atlas_unreachable`, the MCP port 401 without a token, no restart.
+- The compatibility page lists what they proved: the first against an Atlas 2.1 shipped in a
+  Hadoop distribution, the second against it and against Apache Atlas 2.3.0.
+
 ### Changed (call limits)
 
 - A `busy` refusal, past `MCP_MAX_CONCURRENT_CALLS` or past the caller's share
@@ -76,8 +109,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   A Knox topology in between, which serves every request as another account, refuses the start
   instead of granting every caller that account's rights unseen. `--check --strict` runs the same
   check. An Atlas that does not answer (a restart, an outage) does not stop the start: the
-  server starts not ready (`/ready`: `atlas_doas_unchecked`), and no call acts as its caller
-  until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
+  server starts not ready (`/ready`: `atlas_unreachable`, then `atlas_doas_unchecked`), and no
+  call acts as its caller until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
   `ATLAS_IMPERSONATION_CHECK_USER` (chart: `atlas.impersonationCheckUser`) is required in this
   mode and must not be the principal.
 
