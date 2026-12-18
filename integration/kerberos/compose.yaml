@@ -1,0 +1,171 @@
+# The impersonation mode against a Kerberized Atlas: a KDC of the run (kdc/), an Atlas of the
+# image ATLAS_IMAGE with Kerberos turned on (atlas.sh), the door (../door.yaml), and the servers
+# in Atlas's network namespace (sidecars), reaching it at http://localhost:21000: plain http
+# over loopback, which never leaves the namespace. Started by run.sh; nothing is published.
+#
+# The servers:
+#   mcp-imp          impersonation as mcp-atlas, whom Atlas lets act as alice and bob
+#   mcp-unreachable  impersonation, Atlas's address answers nothing: never ready, never stopped
+#   mcp-intruder     (profile start) as intruder, whom no proxy-user rule names: must not start
+#   mcp-stranger     (profile start) as mcp-atlas, checking a user the rule does not name
+#   mcp-badkeytab    (profile start) as mcp-atlas with another principal's keytab: the KDC
+#                    refuses the account, the server must not start
+#   mcp-late         started before Atlas answers: up and not ready, then ready once Atlas has
+#                    served the check, never restarted
+
+include:
+  - ../door.yaml
+
+name: ${COMPOSE_PROJECT_NAME:-akko-mcp-atlas-kerberos}
+
+x-defaults: &defaults
+  restart: "no"
+  security_opt: ["no-new-privileges:true"]
+
+x-mcp: &mcp
+  <<: *defaults
+  image: ${MCP_IMAGE:-akko-mcp-atlas:integration}
+  pull_policy: never
+  network_mode: "service:atlas"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  volumes:
+    - certs:/certs:ro
+    - keytabs:/keytabs:ro
+    - ./krb5.conf:/etc/krb5.conf:ro
+  depends_on:
+    atlas: {condition: service_healthy}
+    keycloak: {condition: service_healthy}
+  mem_limit: 256m
+
+x-impersonation: &impersonation
+  MCP_JWKS_URL: https://keycloak:8443/realms/integration/protocol/openid-connect/certs
+  SSL_CERT_FILE: /certs/ca.crt
+  MCP_OIDC_ISSUER: https://keycloak:8443/realms/integration
+  MCP_OIDC_AUDIENCE: akko-mcp-atlas
+  MCP_JWT_USER_CLAIM: preferred_username
+  KRB5_CONFIG: /etc/krb5.conf
+  ATLAS_IDENTITY_MODE: impersonation
+  ATLAS_AUTH: kerberos
+  ATLAS_URL: http://localhost:21000
+  ATLAS_PRINCIPAL: mcp-atlas/localhost@IT.TEST
+  ATLAS_KEYTAB: /keytabs/mcp.keytab
+  ATLAS_IMPERSONATION_CHECK_USER: alice
+
+services:
+  kdc:
+    <<: *defaults
+    build: ./kdc
+    volumes:
+      - keytabs:/keytabs
+      - ./krb5.conf:/etc/krb5.conf:ro
+    healthcheck:
+      test: ["CMD", "test", "-f", "/keytabs/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 64m
+
+  atlas:
+    <<: *defaults
+    # The Apache Atlas 2.3.0 of the nightly integration by default; ATLAS_IMAGE, ATLAS_CONF and
+    # ATLAS_START put another Atlas in its place (run.sh says how).
+    image: ${ATLAS_IMAGE:-sburn/apache-atlas:2.3.0@sha256:9192ed82f33072321590a0cd99be7d04e2afe74c35987dc109160a4f3bf00af7}
+    entrypoint: ["/bin/bash", "/kerberos/atlas.sh"]
+    environment:
+      ATLAS_CONF: ${ATLAS_CONF:-/apache-atlas/conf}
+      ATLAS_START: ${ATLAS_START:-sed -i -e 's/^atlas.kafka.zookeeper.session.timeout.ms=.*/atlas.kafka.zookeeper.session.timeout.ms=60000/' -e 's/^atlas.kafka.zookeeper.connection.timeout.ms=.*/atlas.kafka.zookeeper.connection.timeout.ms=30000/' /apache-atlas/conf/atlas-application.properties && /apache-atlas/bin/atlas_start.py && exec tail -fF /apache-atlas/logs/application.log}
+      ATLAS_ADMIN_PASSWORD: ${ATLAS_ADMIN_PASSWORD:-admin}
+      ATLAS_HEAP: 1024m
+    volumes:
+      - ./atlas.sh:/kerberos/atlas.sh:ro
+      - ./krb5.conf:/etc/krb5.conf:ro
+      - keytabs:/keytabs:ro
+    depends_on:
+      kdc: {condition: service_healthy}
+    healthcheck:
+      # Atlas answers its login page once started (Kerberos and files on).
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/21000 && printf 'GET /login.jsp HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'"]
+      interval: 10s
+      timeout: 5s
+      retries: 90
+      start_period: 60s
+    mem_limit: 3g
+
+  mcp-imp:
+    <<: *mcp
+    environment:
+      <<: *impersonation
+    healthcheck:
+      test: ["CMD", "python", "-I", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3001/ready')"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  mcp-unreachable:
+    <<: *mcp
+    environment:
+      <<: *impersonation
+      MCP_PORT: "3200"
+      MCP_HEALTH_PORT: "3201"
+      ATLAS_URL: http://localhost:21999
+
+  mcp-late:
+    <<: *mcp
+    environment:
+      <<: *impersonation
+      MCP_PORT: "3500"
+      MCP_HEALTH_PORT: "3501"
+    depends_on:
+      atlas: {condition: service_started}
+      keycloak: {condition: service_healthy}
+
+  mcp-intruder:
+    <<: *mcp
+    profiles: ["start"]
+    environment:
+      <<: *impersonation
+      MCP_PORT: "3300"
+      MCP_HEALTH_PORT: "3301"
+      ATLAS_PRINCIPAL: intruder/localhost@IT.TEST
+      ATLAS_KEYTAB: /keytabs/intruder.keytab
+
+  mcp-stranger:
+    <<: *mcp
+    profiles: ["start"]
+    environment:
+      <<: *impersonation
+      MCP_PORT: "3400"
+      MCP_HEALTH_PORT: "3401"
+      ATLAS_IMPERSONATION_CHECK_USER: carol
+
+  mcp-badkeytab:
+    <<: *mcp
+    profiles: ["start"]
+    environment:
+      <<: *impersonation
+      MCP_PORT: "3600"
+      MCP_HEALTH_PORT: "3601"
+      ATLAS_KEYTAB: /keytabs/intruder.keytab
+
+  check:
+    <<: *defaults
+    image: ${MCP_IMAGE:-akko-mcp-atlas:integration}
+    pull_policy: never
+    profiles: ["check"]
+    entrypoint: ["python", "-I", "/integration/kerberos/check.py"]
+    environment:
+      INTEGRATION_PASSWORD: ${INTEGRATION_PASSWORD}
+      ATLAS_ADMIN_PASSWORD: ${ATLAS_ADMIN_PASSWORD:-admin}
+      EXPECT_ATLAS_VERSION: ${EXPECT_ATLAS_VERSION:-}
+    volumes:
+      - ../live.py:/integration/live.py:ro
+      - ./check.py:/integration/kerberos/check.py:ro
+      - ../../docs/audit-schema-v2.json:/docs/audit-schema-v2.json:ro
+      - certs:/certs:ro
+      - ${WORK:?set by run.sh}/out:/out
+    mem_limit: 128m
+
+volumes:
+  keytabs:
