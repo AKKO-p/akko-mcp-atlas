@@ -6,6 +6,18 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Fixed (impersonation check)
+
+- When the KDC refuses the server's own Kerberos account (a keytab without the principal's
+  current keys, a wrong principal, clocks apart), the server still refuses to start, but its
+  reason now says so and points at `ATLAS_PRINCIPAL`, `ATLAS_KEYTAB` and the clocks. It pointed at
+  the proxy-user rule, as for a `403` of Atlas, though Atlas was never asked. The refusal is a
+  `KerberosRefused`, a kind of `AtlasRefused`: the tools answer `permission` as before.
+- The identity and operations guides say what `/ready` answers while Atlas is silent in the
+  `impersonation` mode: `atlas_unreachable` while Atlas answers nothing at all, and
+  `atlas_doas_unchecked` while it answers without having served the check. They said
+  `atlas_doas_unchecked` for both.
+
 ### Added (tests against a running Atlas)
 
 - `integration/cluster/run.sh` checks the server in the `service` mode against an Atlas you
@@ -74,8 +86,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   A Knox topology in between, which serves every request as another account, refuses the start
   instead of granting every caller that account's rights unseen. `--check --strict` runs the same
   check. An Atlas that does not answer (a restart, an outage) does not stop the start: the
-  server starts not ready (`/ready`: `atlas_doas_unchecked`), and no call acts as its caller
-  until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
+  server starts not ready (`/ready`: `atlas_unreachable`, then `atlas_doas_unchecked`), and no
+  call acts as its caller until Atlas has served the check, so a restart of Atlas never puts the pods in a crash loop.
   `ATLAS_IMPERSONATION_CHECK_USER` (chart: `atlas.impersonationCheckUser`) is required in this
   mode and must not be the principal.
 
