@@ -144,7 +144,7 @@ jobs:
           build-args: BUILD_COMMIT=${{ github.sha }}
       - name: the image's glibc is the one the lock's wheels are verified for
         run: |
-          glibc=$(docker run --rm akko-mcp-atlas:ci ldd --version | head -1 | awk '{print $NF}')
+          glibc=$(docker run --rm akko-mcp-atlas:ci ldd --version | awk 'NR==1 {print $NF}')
           echo "image glibc $glibc, scripts/lock.sh ${{ needs.versions.outputs.glibc }}"
           test "$glibc" = "${{ needs.versions.outputs.glibc }}"
       - name: the image prints its version, its commit, and checks a Kerberos configuration
