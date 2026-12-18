@@ -377,7 +377,8 @@ is a `too_large` error. `truncated_reason` `limit` means a bound of the tool (a 
 
 ## Errors
 
-A tool that fails answers `{"error": "...", "kind": "..."}`. The message is the server's own
+A tool that fails answers an MCP tool error: the result has `isError: true`, and its text is
+`{"error": "...", "kind": "..."}`. The message is the server's own
 words, never Atlas's text, which may quote what the catalogue holds, an address or a stack trace.
 The `kind` says what an agent can do:
 
@@ -397,6 +398,14 @@ The `kind` says what an agent can do:
 Where a next step helps, the error adds a `hint`: `not_found` from `get_entity` or
 `get_lineage` points at `search_entities`, from `get_type` at `list_types`, from
 `describe_catalog_table` and `get_entity_by_name` at a search.
+
+`isError: true` is set on every error of every tool, a built-in one or one a plugin adds: an
+error Atlas answered, an argument the server refused, a call past its time budget, and a call the
+server refused before its tool ran. The MCP specification asks it of a tool execution error
+("reported in tool results with `isError: true`", [Error Handling](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling)).
+The text is the same JSON as without the flag. An error carries no `structuredContent`, even
+from a tool that declares an output schema: MCP clients do not check an error against that
+schema. `isError` says that the call failed, not where: read `kind`.
 
 The audit line keeps a code, never the message: Atlas's error code when it gave one
 (`ATLAS-404-00-005`), else the class of the error ([Audit](audit.md#a-tool-call)).

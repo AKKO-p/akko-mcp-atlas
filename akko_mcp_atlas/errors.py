@@ -21,10 +21,17 @@ holds, an address or a stack trace. The kind is what an agent can act on:
 * ``other``: the server failed in a way it did not foresee; its message names only the
   type of the failure, never its text (which may hold an address).
 
+Every such error reaches the agent as an MCP tool error (`tool_error`): ``isError: true``,
+and the JSON as its text, whether a tool answered it, the server refused the call before its
+tool ran, or the call ran out of its budget.
+
 The audit is not affected: it keeps ``akko_mcp_atlas.audit.error_code``.
 """
 
-from typing import Any
+from typing import Any, Mapping, Union
+
+import pydantic_core
+from mcp.types import CallToolResult, TextContent
 
 from .atlas.errors import AtlasAnswerTooLarge, AtlasError, AtlasNotFound, AtlasUnavailable
 
@@ -66,3 +73,15 @@ def explain_error(exc: BaseException) -> dict:
     else:
         out["kind"] = OTHER  # an AtlasError of no other kind
     return out
+
+
+def tool_error(error: Union[str, Mapping[str, Any]]) -> CallToolResult:
+    """The MCP tool error the agent receives for ``error``, the one way the server makes one:
+    ``isError: true``, and the error's JSON as its only text, without structured content.
+    ``error`` is that JSON, or a mapping a tool returned, written as the SDK writes a tool's
+    dict, so that the text stays what it was before the flag was set."""
+    if isinstance(error, str):
+        text = error
+    else:
+        text = pydantic_core.to_json(error, fallback=str, indent=2).decode()
+    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
