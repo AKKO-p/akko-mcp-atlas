@@ -18,7 +18,7 @@ from akko_mcp_atlas.atlas.settings import (
 )
 from tests.atlas.fake_spnego import install
 
-HTTPS = "https://atlas.example:31443"
+HTTPS = "https://atlas.example:21443"
 BASIC = {"ATLAS_URL": HTTPS, "ATLAS_IDENTITY_MODE": "service", "ATLAS_USER": "svc"}
 BASIC_PW = {**BASIC, "ATLAS_PASSWORD": "s3cret-pw"}
 JWT = {"ATLAS_URL": HTTPS}

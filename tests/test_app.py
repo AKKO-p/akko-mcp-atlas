@@ -298,7 +298,7 @@ def test_cli_version_prints_and_exits(capsys):
 
 
 _JWT_ENV = {
-    "ATLAS_URL": "https://atlas.example:31443",
+    "ATLAS_URL": "https://atlas.example:21443",
     "ATLAS_IDENTITY_MODE": "jwt",
     "MCP_JWKS_URL": "https://idp/certs",
     "MCP_OIDC_ISSUER": "https://idp",

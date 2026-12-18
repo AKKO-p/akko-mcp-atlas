@@ -37,8 +37,8 @@ from akko_mcp_atlas.audit import CallTimeout, bind_call, reset_call
 from tests.atlas_double import FakeAtlas, error
 from tests.tool_doubles import settings
 
-A = "https://atlas-a.example:31443"
-B = "https://atlas-b.example:31443"
+A = "https://atlas-a.example:21443"
+B = "https://atlas-b.example:21443"
 TWO = f"{A},{B}"
 MIB = 1_048_576
 PATH = "/v2/types/typedefs/headers"
@@ -622,7 +622,7 @@ def test_a_late_address_that_is_not_first_does_not_move_the_start():
     """Only the address tried first is moved past: a later one failing leaves the start on
     the next after it."""
     hosts: list[str] = []
-    third = "https://atlas-c.example:31443"
+    third = "https://atlas-c.example:21443"
 
     def handler(request):
         hosts.append(request.url.host)
@@ -696,7 +696,7 @@ def test_a_redirect_carrying_its_own_query_replaces_ours():
     "location",
     [
         "https://login.example/knox?origin=x",
-        "http://atlas-a.example:31443/api/atlas/v2",
+        "http://atlas-a.example:21443/api/atlas/v2",
         "https://atlas-a.example:8443/api/atlas/v2",
     ],
 )

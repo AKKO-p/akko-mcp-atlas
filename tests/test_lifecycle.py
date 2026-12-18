@@ -71,7 +71,7 @@ def test_the_digest_covers_the_atlas_connection_never_its_secret(tmp_path):
     ca1.write_text(pem, encoding="ascii")
     ca2.write_text(pem + "\n", encoding="ascii")
     changed = [
-        settings(ATLAS_URL="https://atlas-b.example:31443"),
+        settings(ATLAS_URL="https://atlas-b.example:21443"),
         settings(ATLAS_CLUSTERS='{"hive": "other"}'),
         settings(ATLAS_CA_BUNDLE=str(ca1)),
         settings(ATLAS_TABLE_TYPES="hive_table"),
