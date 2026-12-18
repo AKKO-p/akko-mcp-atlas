@@ -74,8 +74,13 @@ Côté Knox, la topologie qui expose Atlas doit accepter un JWT porteur de votre
 d'identité : son fournisseur de fédération JWT vérifie la signature (avec la clé publique ou le
 JWKS du fournisseur), l'émetteur et l'audience que vous demandez, et transmet à Atlas
 l'utilisateur qu'il nomme. Sa configuration dépend de votre version de Knox et de
-l'outil qui l'administre : vérifiez-la sur votre cluster. Sans Knox, ce mode demande
-un Atlas qui vérifie lui-même les jetons porteurs.
+l'outil qui l'administre : vérifiez-la sur votre cluster. Knox 1.3, tel qu'une distribution
+Hadoop le livre, ne sait pas prendre un mot de passe et un JWT dans une même topologie (son
+fournisseur JWT refuse une requête sans jeton, son fournisseur Basic ne connaît pas les jetons) :
+le JWT va à une topologie à lui, à côté de celle qui prend le Basic.
+[`integration/knox/`](../../integration/knox/) fait passer le serveur par une telle paire de
+topologies, devant un Atlas 2.1 kerbérisé. Sans Knox, ce mode demande un Atlas qui vérifie
+lui-même les jetons porteurs.
 
 Le dossier [`integration/`](../../integration/) contient un realm Keycloak et un Atlas, lancés
 ensemble. `/ready` sonde Atlas sans identifiants dans ce mode, puisque le serveur n'a pas
@@ -156,8 +161,10 @@ démarrage, et dans `--check --strict`, le serveur demande `GET /api/atlas/admin
 C'est décisif derrière Knox. Une topologie Knox authentifie le serveur, puis envoie sa propre
 requête à Atlas, avec son propre `doAs` ou aucun : Atlas sert alors chaque requête au nom de
 l'utilisateur de Knox ou du compte du serveur, jamais de l'appelant, et Ranger accorde à chaque
-appelant ce que ce compte peut lire. Dans ce mode, pointez `ATLAS_URL` sur Atlas lui-même, ou
-passez par Knox en mode `jwt`.
+appelant ce que ce compte peut lire. Un `doAs` que le serveur envoie à Knox n'atteint pas
+Atlas : Knox pose le sien, celui de l'utilisateur qu'il a authentifié (l'essai de
+[`integration/knox/`](../../integration/knox/) le vérifie). Dans ce mode, pointez `ATLAS_URL`
+sur Atlas lui-même, ou passez par Knox en mode `jwt`.
 
 La négociation est SPNEGO, avec `pyspnego` (l'extra `kerberos`, présent dans l'image de
 conteneur). Chaque négociation charge le keytab dans un cache à elle en mémoire et demande un
