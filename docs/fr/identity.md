@@ -99,6 +99,26 @@ En mode `impersonation`, le nom est envoyé dans `doAs` : il doit correspondre �
 `[A-Za-z0-9._@-]`, de 1 à 256 caractères (un `utilisateur@ROYAUME` à la Kerberos compris). Un nom
 avec tout autre caractère est refusé avec une erreur de `kind` `permission`, avant tout envoi.
 
+### Derrière Knox : la même claim des deux côtés
+
+En mode `jwt` derrière Knox, deux réglages lisent l'utilisateur dans un jeton, et tous deux
+valent `sub` par défaut. Le serveur lit le jeton de l'appelant : c'est le `subject` et
+l'`atlas_user` de son audit, la clé de ses limites par appelant. Knox lit le jeton échangé : c'est
+l'utilisateur qu'il transmet à Atlas (`doAs`), celui que voient l'audit d'Atlas et Ranger. **Ils
+doivent nommer la même claim.**
+
+| Côté | Valeur de la chart | Paramètre | Fournisseur qui met l'identifiant dans `sub` | Keycloak par défaut (UUID dans `sub`) |
+|---|---|---|---|---|
+| ce serveur | `auth.userClaim` | `MCP_JWT_USER_CLAIM` | vide (défaut `sub`) | `preferred_username` |
+| Knox, topologie du JWT | `knox.token.principal.claim` du `JWTProvider` | `knox.token.principal.claim` | `sub` (défaut) | `preferred_username` |
+
+Changer de claim ne demande que ces deux valeurs. Si elles diffèrent, rien ne refuse l'appel et
+les deux audits nomment deux utilisateurs différents. Constaté derrière Knox 1.3, avec un
+Keycloak par défaut, le serveur sur `sub` et Knox sur `preferred_username` : le serveur inscrit
+l'UUID comme `subject` et comme `atlas_user`, alors qu'Atlas sert et inscrit la requête au nom
+de `alice_admin`. L'audit du serveur ne dit plus qui Atlas a servi, et les limites par appelant
+portent sur une autre identité que les droits.
+
 ## Sans échange de jetons (`impersonation`)
 
 Quand le fournisseur d'identité ne sait pas échanger de jetons, le serveur atteint Atlas avec son
