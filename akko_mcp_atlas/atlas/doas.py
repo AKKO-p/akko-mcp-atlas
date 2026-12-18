@@ -30,7 +30,7 @@ import httpx
 
 from ..config import IMPERSONATION
 from .client import AtlasClient, Credentials
-from .errors import AtlasError, AtlasRefused, AtlasUnavailable
+from .errors import AtlasError, AtlasRefused, AtlasUnavailable, KerberosRefused
 from .settings import AtlasSettings
 
 log = logging.getLogger(__name__)
@@ -69,6 +69,12 @@ async def check_impersonation(client: AtlasClient, user: str, principal: str = "
     saying what to look at otherwise, or `ImpersonationUnchecked` when Atlas did not answer."""
     try:
         doc = await client.get(PATH, credentials=Credentials(user=user, do_as=user))
+    except KerberosRefused:
+        raise ImpersonationNotHonoured(
+            "the KDC refused the server's own Kerberos account, so Atlas was not asked: check "
+            "ATLAS_PRINCIPAL and ATLAS_KEYTAB (the keytab must hold the principal's current "
+            "keys) and the clocks, not the proxy-user rule"
+        ) from None
     except AtlasRefused:
         raise ImpersonationNotHonoured(
             "Atlas refused the server's account acting as ATLAS_IMPERSONATION_CHECK_USER: "

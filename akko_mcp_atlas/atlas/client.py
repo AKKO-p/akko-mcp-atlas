@@ -80,6 +80,7 @@ from .errors import (
     AtlasNotFound,
     AtlasRefused,
     AtlasUnavailable,
+    KerberosRefused,
 )
 from .settings import BASIC, KERBEROS, KNOX, AtlasSettings
 from .spnego import NegotiationError, SpnegoAuth
@@ -432,7 +433,7 @@ class AtlasClient:
                 # The same credentials fail on every address: none is tried.
                 if failed.unreachable:
                     raise self._unavailable("the kerberos KDC could not be reached") from None
-                raise AtlasRefused(
+                raise KerberosRefused(
                     "the kerberos negotiation of the server's account was refused"
                 ) from None
             self._said.discard(at)

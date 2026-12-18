@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from akko_mcp_atlas.atlas.client import AtlasClient, Credentials
-from akko_mcp_atlas.atlas.errors import AtlasRefused, AtlasUnavailable
+from akko_mcp_atlas.atlas.errors import AtlasRefused, AtlasUnavailable, KerberosRefused
 from akko_mcp_atlas.atlas.settings import read_settings
 from akko_mcp_atlas.atlas.spnego import (
     KDC_UNREACHABLE,
@@ -393,7 +393,7 @@ def test_a_negotiation_the_kdc_refuses_is_a_refused_account(monkeypatch, caplog,
 
     (error,) = calls(build(challenge_counting(seen), ATLAS_URL=f"{ATLAS},{OTHER}"))
 
-    assert isinstance(error, AtlasRefused)
+    assert isinstance(error, KerberosRefused) and isinstance(error, AtlasRefused)
     assert seen == []  # the token is made before the request: nothing was sent
     assert not caplog.records
     text = repr(error) + repr(error.__cause__) + repr(error.__context__)
