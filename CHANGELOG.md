@@ -6,6 +6,24 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Tests
+
+- `integration/knox/` runs the server through a Knox gateway in front of an Atlas 2.1 shipped in
+  a Hadoop distribution, Kerberized, on the Kubernetes cluster that runs them: a disposable
+  Keycloak with two realms, five servers (`jwt`, `service`, a wrong password, an account Atlas
+  refuses, a wrong CA) and checks in three phases (Atlas running, stopped behind Knox, started
+  again). It proves the `jwt` mode through a JWT topology and the `service` mode through a Basic
+  topology, each failure with its `/ready` code, the audit of each caller, that a `doAs` a client
+  sends to Knox does not change whom Atlas serves, and that no token or secret reaches the logs.
+  The compatibility guide lists both modes as tested through Knox, and says why the
+  `impersonation` mode does not apply through it.
+
+### Documentation
+
+- The operations guide says when `/ready` stays ready while the tools fail (the `jwt` mode behind
+  Knox, a service account Atlas refuses) and what to watch instead: `mcp_atlas_requests_total`
+  by `outcome`, `mcp_atlas_tool_calls_total{outcome="error"}`, and the audit `error` of each call.
+
 ### Changed (tool errors)
 
 - Every error a tool answers is an MCP tool error (`isError: true`), as the MCP specification
