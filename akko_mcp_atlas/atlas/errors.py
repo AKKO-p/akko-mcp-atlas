@@ -22,6 +22,11 @@ class AtlasRefused(AtlasError, PermissionError):
     Kerberos negotiation refused, a redirect to a login page)."""
 
 
+class KerberosRefused(AtlasRefused):
+    """The KDC refused the server's own Kerberos account (its principal or its keytab):
+    nothing was sent to Atlas."""
+
+
 class AtlasUnavailable(AtlasError):
     """No address of ``ATLAS_URL`` could answer, or one answered what is no answer (a 5xx,
     a page that is not JSON)."""

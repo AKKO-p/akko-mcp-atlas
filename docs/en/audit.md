@@ -109,7 +109,7 @@ Every request refused before a tool runs writes one line, with `"event":"refused
 | `reason` | why, a stable code from the table below |
 | `status` | the HTTP status of the answer; `0` over stdio, and for a tool call refused by the server's limits, which is answered within MCP |
 | `tool` | only for a tool call refused before it ran: the tool asked for, as the client wrote it (printable ASCII, at most 128 characters) |
-| `mcp_client`, `identity_mode`, `protocol_version`, `rpc_id`, `mcp_session`, `trace_id`, `parent_span_id`, `trace_origin`, `token_id` | only for a tool call refused before it ran, as on a `tool_call` line: a refusal joins the client's trace and JSON-RPC id like a call that ran |
+| `mcp_client`, `identity_mode`, `protocol_version`, `rpc_id`, `mcp_session`, `trace_id`, `parent_span_id`, `trace_origin`, `token_id` | only for a tool call refused before it ran, as on a `tool_call` line: a refusal joins the client's trace and JSON-RPC id like a call that ran. Over streamable HTTP without a session (`MCP_STATELESS_HTTP=true`, the default), `mcp_session` is empty on these lines too, and so is `mcp_client` for a client of the 2025-11-25 revision, which declares itself only in its initialization: such a refusal joins its client by `request_id`, `rpc_id`, `trace_id` and `token_id`, never by session |
 | `subject`, `client_id` | those of a token that was verified (a refusal after the token); empty otherwise. A token the server could not verify names nobody |
 | `repeated`, `since`, `client_ips`, `client_ips_cut` | only on the line that counts refusals not written one by one (below) |
 
