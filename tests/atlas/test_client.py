@@ -29,6 +29,7 @@ from akko_mcp_atlas.atlas.errors import (
     AtlasAnswerTooLarge,
     AtlasBadRequest,
     AtlasError,
+    AtlasFailed,
     AtlasNotFound,
     AtlasRefused,
     AtlasUnavailable,
@@ -523,6 +524,24 @@ def test_a_request_atlas_failed_itself_is_not_sent_to_another_address():
     assert isinstance(got, AtlasUnavailable) and got.atlas_code == "ATLAS-500-00-001"
     assert str(got) == "atlas failed on the request (ATLAS-500-00-001)"
     assert hosts == ["atlas-a.example"] and outcomes == ["unavailable"]
+
+
+def test_a_500_of_atlas_without_a_code_is_not_sent_to_another_address():
+    """Atlas has no code for some failures (a DSL query it parsed and could not run): its own
+    text, sent as JSON, is told from a proxy's page."""
+    hosts: list[str] = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        return httpx.Response(
+            500,
+            content=b"There was an error processing your request. It has been logged (ID 1f).",
+            headers={"content-type": "application/json;charset=utf-8"},
+        )
+
+    got = one(handler, ATLAS_URL=TWO)
+    assert isinstance(got, AtlasFailed) and str(got) == "atlas failed on the request"
+    assert hosts == ["atlas-a.example"]
 
 
 @pytest.mark.parametrize(

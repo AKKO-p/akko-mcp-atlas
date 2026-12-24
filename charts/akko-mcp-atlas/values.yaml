@@ -190,6 +190,10 @@ atlas:
   # The entity types of a table describe_catalog_table looks a Trino name up under (ATLAS_TABLE_TYPES);
   # empty keeps hive_table, iceberg_table.
   tableTypes: []
+  # The table types each Trino catalog reads (ATLAS_CATALOG_TABLE_TYPES), when several catalogs
+  # read one cluster, so that a table is named under the right ones; empty: every type.
+  #   catalogTableTypes: {hive: [hive_table], iceberg: [iceberg_table]}
+  catalogTableTypes: {}
   # An HTTP proxy between the server and Atlas (ATLAS_PROXY).
   proxy: ""
   # Optional settings; null keeps the server's default.

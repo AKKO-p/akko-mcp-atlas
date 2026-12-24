@@ -101,6 +101,9 @@ def atlas_canonical(settings: AtlasSettings) -> dict[str, Any]:
         "spn": settings.spn,
         "clusters": dict(sorted(settings.clusters.items())),
         "table_types": list(settings.table_types),
+        "catalog_table_types": {
+            catalog: list(types) for catalog, types in sorted(settings.catalog_table_types.items())
+        },
         "timeout_seconds": settings.timeout_seconds,
         "connect_timeout_seconds": settings.connect_timeout_seconds,
         "max_concurrent_requests": settings.max_concurrent_requests,

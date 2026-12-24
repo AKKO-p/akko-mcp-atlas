@@ -88,6 +88,9 @@ class AtlasSettings:
     spn: str = ""
     clusters: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     table_types: tuple[str, ...] = DEFAULT_TABLE_TYPES
+    catalog_table_types: Mapping[str, tuple[str, ...]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     connect_timeout_seconds: float = DEFAULT_CONNECT_TIMEOUT_SECONDS
     max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS
@@ -208,6 +211,36 @@ def _clusters(env: Mapping[str, str]) -> Mapping[str, str]:
             raise ValueError("ATLAS_CLUSTERS names a catalog twice once folded to lower case")
         folded[key] = cluster.strip()
     return MappingProxyType(folded)
+
+
+def _catalog_table_types(
+    env: Mapping[str, str], clusters: Mapping[str, str], types: tuple[str, ...]
+) -> Mapping[str, tuple[str, ...]]:
+    """``ATLAS_CATALOG_TABLE_TYPES``: the entity types of the tables each Trino catalog reads,
+    among ``ATLAS_TABLE_TYPES``; a catalog it leaves out reads them all."""
+    text = env.get("ATLAS_CATALOG_TABLE_TYPES", "").strip()
+    if not text:
+        return MappingProxyType({})
+    try:
+        given = json.loads(text)
+    except ValueError:
+        raise ValueError("ATLAS_CATALOG_TABLE_TYPES is not JSON") from None
+    if not isinstance(given, dict):
+        raise ValueError("ATLAS_CATALOG_TABLE_TYPES must map Trino catalogs to lists of types")
+    out: dict[str, tuple[str, ...]] = {}
+    for catalog, own in given.items():
+        key = catalog.strip().lower()
+        if key not in clusters or key in out:
+            raise ValueError(
+                "ATLAS_CATALOG_TABLE_TYPES must name catalogs of ATLAS_CLUSTERS, each once"
+            )
+        if not isinstance(own, list) or not own or not all(t in types for t in own):
+            raise ValueError(
+                "ATLAS_CATALOG_TABLE_TYPES must give each catalog a list of types of "
+                "ATLAS_TABLE_TYPES"
+            )
+        out[key] = tuple(own)
+    return MappingProxyType(out)
 
 
 def _positive(env: Mapping[str, str], name: str, default: float) -> float:
@@ -420,11 +453,13 @@ def read_settings(env: Mapping[str, str]) -> AtlasSettings:
             "ATLAS_TABLE_TYPES must name entity types: letters, digits, '_', '.' and '-', "
             "starting with a letter or '_'"
         )
+    clusters = _clusters(env)
     return AtlasSettings(
         urls,
         identity_mode=mode,
-        clusters=_clusters(env),
+        clusters=clusters,
         table_types=types,
+        catalog_table_types=_catalog_table_types(env, clusters, types),
         timeout_seconds=_positive(env, "ATLAS_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS),
         connect_timeout_seconds=_connect_timeout(env),
         max_concurrent_requests=_integer(

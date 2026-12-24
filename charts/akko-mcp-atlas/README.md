@@ -124,6 +124,7 @@ Every value is commented in [values.yaml](values.yaml); the main ones:
 | `atlas.kerberos.krb5ConfigMap` | `KRB5_CONFIG` (mounted file) | |
 | `atlas.clusters` | `ATLAS_CLUSTERS` (JSON) | `{}` |
 | `atlas.tableTypes` | `ATLAS_TABLE_TYPES` | `hive_table,iceberg_table` |
+| `atlas.catalogTableTypes` | `ATLAS_CATALOG_TABLE_TYPES` (JSON) | `{}` |
 | `atlas.timeoutSeconds`, `atlas.connectTimeoutSeconds` | `ATLAS_TIMEOUT_SECONDS`, `ATLAS_CONNECT_TIMEOUT_SECONDS` | 10, 2 |
 | `atlas.maxConcurrentRequests`, `atlas.maxResponseBytes` | `ATLAS_MAX_CONCURRENT_REQUESTS`, `ATLAS_MAX_RESPONSE_BYTES` | 16, 4 MiB |
 | `atlas.proxy` | `ATLAS_PROXY` | |

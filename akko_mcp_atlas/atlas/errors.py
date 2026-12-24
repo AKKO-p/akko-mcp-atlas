@@ -32,6 +32,11 @@ class AtlasUnavailable(AtlasError):
     a page that is not JSON)."""
 
 
+class AtlasFailed(AtlasUnavailable):
+    """Atlas answered, and failed itself on this request (a 500 of its own): another address
+    would fail the same way."""
+
+
 class AtlasAnswerTooLarge(AtlasError):
     """Atlas answered more than ``ATLAS_MAX_RESPONSE_BYTES`` for one request, or in a
     content coding the client does not read."""

@@ -109,6 +109,9 @@ data:
   {{- with $v.atlas.tableTypes }}
   ATLAS_TABLE_TYPES: {{ join "," . | quote }}
   {{- end }}
+  {{- with $v.atlas.catalogTableTypes }}
+  ATLAS_CATALOG_TABLE_TYPES: {{ toJson . | quote }}
+  {{- end }}
   {{- if eq $ca "true" }}
   ATLAS_CA_BUNDLE: {{ include "mcp-atlas.caPath" . | quote }}
   {{- end }}

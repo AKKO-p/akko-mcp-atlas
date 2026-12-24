@@ -24,7 +24,7 @@ from typing import Annotated, Any, Callable, Literal, Optional
 from pydantic import Field
 
 from .atlas.client import AtlasClient, Credentials, segment
-from .atlas.errors import AtlasBadRequest, AtlasNotFound
+from .atlas.errors import AtlasBadRequest, AtlasError, AtlasFailed, AtlasNotFound
 from .atlas.identity import CallIdentity
 from .atlas.settings import TYPE_NAME  # a type, classification, glossary or attribute name
 from .audit import note
@@ -51,6 +51,18 @@ MAX_ITEMS = 1_000_000
 # within the server's bounds, never a clause that asks Atlas for more.
 _DSL_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
 _DSL_PAGE = re.compile(r"\b(?:limit|offset)\s+\d", re.IGNORECASE)
+# A Hive database, as a DSL query quotes it: nothing that could leave the quotes.
+_DATABASE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# What follows the @ of a qualified name in a free text: Atlas's index splits the text there
+# and matches the whole catalogue, or nothing.
+_CLUSTER_SUFFIX = re.compile(r"(?<=[^\s@])@\S*")
+# The entity types whose comment a search leaves out, beside the types of a table.
+_COMMENTED_COLUMNS = frozenset({"hive_column", "iceberg_column"})
+# The entities read in one request to complete a search: their GUIDs fit in one URL.
+_BULK = 50
+# The columns read in one request of a relationship search.
+_COLUMNS_PAGE = 500
+_COLUMN_ATTRIBUTES = ("type", "comment", "description", "position")
 # How long the answers that change only with the model of the catalogue (its type
 # definitions, Atlas's version) are kept, and how many: each by the user Atlas saw, since
 # Ranger may show one user fewer types than another.
@@ -65,6 +77,15 @@ HINTS_GUID = {"not_found": "find the entity with search_entities and use the gui
 HINTS_SEARCH = {
     "invalid_argument": "check the type and classification names with list_types",
 }
+# A table without columns: never told as a fact, since Atlas may fail to answer them.
+NO_COLUMNS = (
+    "atlas answered no column of this table, which does not mean it has none: try search_dsl "
+    'with hive_column where qualifiedName like "schema.table.*"'
+)
+DSL_FAILED = (
+    "atlas read this DSL query and failed to run it; do not send it again: write it without "
+    "'not' and without a condition on a map attribute (parameters), or use search_entities"
+)
 HINTS_BY_NAME = {
     "not_found": "find the entity with search_entities (its name, its type_name)",
     "invalid_argument": "check the type name with list_types",
@@ -167,6 +188,7 @@ class AtlasTools:
             f"{catalog}.{schema}.{name}"
             for catalog, own in self.settings.clusters.items()
             if own == cluster
+            and type_name in self.settings.catalog_table_types.get(catalog, (type_name,))
         )
 
     async def _get(self, path: str, params: Optional[Mapping[str, Any]] = None) -> Any:
@@ -278,25 +300,48 @@ class AtlasTools:
         limit: Annotated[int, _arg(LIMIT, minimum=0)] = 0,
         offset: Annotated[int, _arg(OFFSET, minimum=0)] = 0,
         include_deleted: Annotated[bool, _arg("include deleted entities")] = False,
+        database: Annotated[
+            str,
+            _arg(
+                "keep the tables of this Hive database (Trino schema), Iceberg ones included, or "
+                "its columns with type_name hive_column; query then matches names only"
+            ),
+        ] = "",
     ) -> str:
         """Find entities (tables, columns, databases, processes...) in the Atlas catalogue.
 
-        Give one or more of query, type_name, classification and term. Answers "entities",
+        Give one or more of query, type_name, classification, term and database. To list the
+        tables of a database, give database alone. Answers "entities",
         each with guid, type, name, qualified_name, a short description, owner,
         classifications, terms and, for a table, trino_names; "count" (the entities served),
         "next_offset" (where the next page starts) when there may be more, and
         "approximate_count", Atlas's estimate of all matches. Read one with get_entity.
         """
         try:
-            if not (query or type_name or classification or term):
-                raise ValueError("give a query, a type_name, a classification or a term")
+            if not (query or type_name or classification or term or database):
+                raise ValueError(
+                    "give a query, a type_name, a classification, a term or a database"
+                )
+            if database:
+                if term:
+                    raise ValueError("give a term or a database, not both")
+                size, start = self._limit(limit), self._offset(offset)
+                dsl = self._database_query(
+                    database, query, type_name, classification, include_deleted
+                )
+                note(query=dsl)
+                doc = await self._get(
+                    "/v2/search/dsl", {"query": dsl, "limit": size, "offset": start}
+                )
+                return await self._search_answer(doc, size, start)
             params: dict[str, Any] = {
                 "limit": self._limit(limit),
                 "offset": self._offset(offset),
                 "excludeDeletedEntities": not include_deleted,
             }
             if query:
-                params["query"] = check_text(query, "query", self.config.query_max_chars)
+                text = check_text(query, "query", self.config.query_max_chars)
+                params["query"] = _CLUSTER_SUFFIX.sub("", text)
             if type_name:
                 params["typeName"] = check_type_name(type_name)
             if classification:
@@ -305,19 +350,78 @@ class AtlasTools:
                 params["termName"] = check_text(term, "term", MAX_NAME_CHARS)
             note(query="\n".join(f"{k}={v}" for k, v in params.items()))
             doc = await self._get("/v2/search/basic", params)
-            return self._search_answer(doc, params["limit"], params["offset"])
+            return await self._search_answer(doc, params["limit"], params["offset"])
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc, HINTS_SEARCH)
 
-    def _search_answer(self, doc: Any, limit: int, offset: int) -> str:
+    def _database_query(
+        self, database: str, query: str, type_name: str, classification: str, deleted: bool
+    ) -> str:
+        """The DSL query of what a Hive database holds, by its qualified name: exact, where a
+        free text also matches the texts that quote the database. Every value is checked to
+        hold nothing that closes its quotes."""
+        if not isinstance(database, str) or not _DATABASE.fullmatch(database):
+            raise ValueError("database must be the name of a database: letters, digits, _ and -")
+        text = check_type_name(type_name) if type_name else "hive_table"
+        if classification:
+            text += f" isa {check_type_name(classification, 'classification')}"
+        text += f' where qualifiedName like "{database.lower()}.*"'
+        if query:
+            check_text(query, "query", self.config.query_max_chars)
+            if '"' in query or "\\" in query:
+                raise ValueError("query must hold no quote and no backslash with a database")
+            text += f' and name like "*{query.strip().strip("*").lower()}*"'
+        if not deleted:
+            text += ' and __state = "ACTIVE"'
+        return text + " orderby name"
+
+    async def _with_comments(self, headers: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+        """``headers`` with the comment of the tables and columns that have no description: a
+        search leaves it out, and an agent would open each of them to read it. One request for
+        ``_BULK`` of them; one that fails leaves its headers as they are."""
+        types = _COMMENTED_COLUMNS.union(self.settings.table_types)
+        bare = [
+            h["guid"]
+            for h in headers
+            if h.get("typeName") in types
+            and isinstance(h.get("guid"), str)
+            and GUID.fullmatch(h["guid"])
+            and h["guid"] != "-1"  # hidden from the caller
+            and not _mapping(h.get("attributes")).get("description")
+        ]
+        comments: dict[str, Any] = {}
+        for at in range(0, len(bare), _BULK):
+            try:
+                doc = await self._get(
+                    "/v2/entity/bulk",
+                    {
+                        "guid": bare[at : at + _BULK],
+                        "minExtInfo": True,
+                        "ignoreRelationships": True,
+                    },
+                )
+            except AtlasError:
+                break
+            for entity in _list(_mapping(doc).get("entities")):
+                attributes = _mapping(_mapping(entity).get("attributes"))
+                comments[str(_mapping(entity).get("guid"))] = attributes.get(
+                    "userDescription"
+                ) or attributes.get("comment")
+        return [
+            {
+                **h,
+                "attributes": {**_mapping(h.get("attributes")), "comment": comments[h["guid"]]},
+            }
+            if h.get("guid") in comments
+            else h
+            for h in headers
+        ]
+
+    async def _search_answer(self, doc: Any, limit: int, offset: int) -> str:
         doc = doc if isinstance(doc, Mapping) else {}
-        headers = doc.get("entities")
-        items = (
-            [self.shaper.header(h) for h in headers if isinstance(h, Mapping)]
-            if isinstance(headers, list)
-            else []
-        )
-        answer: dict[str, Any] = {"entities": items[:limit]}
+        headers = [h for h in _list(doc.get("entities")) if isinstance(h, Mapping)][:limit]
+        items = [self.shaper.header(h) for h in await self._with_comments(headers)]
+        answer: dict[str, Any] = {"entities": items}
         rows = self._select_rows(doc.get("attributes"), limit)
         if rows is not None:
             answer.update(rows)
@@ -334,8 +438,8 @@ class AtlasTools:
                 answer["next_offset"] = offset + limit
         if not answer[key] and not offset:
             answer["hint"] = (
-                "nothing matched: try fewer filters, a wildcard (sales*), or another type_name "
-                "(list_types)"
+                "nothing matched: try fewer filters, a wildcard (sales*), another type_name "
+                "(list_types), or database to list the tables of a database"
             )
         return dumps(self._page(answer, ("entities", "rows"), key, offset))
 
@@ -345,7 +449,8 @@ class AtlasTools:
             str,
             _arg(
                 'an Atlas DSL query, such as: hive_table where name = "sales"; hive_column '
-                'where table.name = "sales" select name, type; hive_table isa PII. No limit '
+                'where qualifiedName like "sales.orders.*" select name, type; hive_table isa '
+                "PII. No limit "
                 "or offset clause: give them as arguments"
             ),
         ],
@@ -368,7 +473,9 @@ class AtlasTools:
             size, start = self._limit(limit), self._offset(offset)
             note(query=text)
             doc = await self._get("/v2/search/dsl", {"query": text, "limit": size, "offset": start})
-            return self._search_answer(doc, size, start)
+            return await self._search_answer(doc, size, start)
+        except AtlasFailed as exc:
+            return error_answer(exc, {"unavailable": DSL_FAILED})
         except AtlasBadRequest as exc:
             note(error=exc.atlas_code or "AtlasBadRequest")
             return dumps(
@@ -406,9 +513,86 @@ class AtlasTools:
                 f"/v2/entity/guid/{segment(guid)}",
                 {"minExtInfo": True, "ignoreRelationships": not include_relations},
             )
-            return self._entity_answer(doc)
+            return self._entity_answer(await self._with_columns(doc))
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc, HINTS_GUID)
+
+    async def _with_columns(self, doc: Any) -> Any:
+        """``doc``, an entity's document, with the columns Atlas left out of it. A type may
+        define ``columns`` by two relationships, its own and the one it inherits (an
+        ``iceberg_table`` that extends ``hive_table``): Atlas then reads one of them, and
+        answers an empty list when the columns hang on the other. Each is read by its label;
+        a read that fails leaves ``doc`` as it is."""
+        entity = _mapping(_mapping(doc).get("entity"))
+        relations = _mapping(entity.get("relationshipAttributes"))
+        guid, type_name = entity.get("guid"), entity.get("typeName")
+        if relations.get("columns") != [] or not isinstance(guid, str):
+            return doc
+        try:
+            definition = await self._get_model(
+                f"/v2/types/typedef/name/{segment(check_type_name(type_name))}"
+            )
+            names = [
+                a["relationshipTypeName"]
+                for a in _list(_mapping(definition).get("relationshipAttributeDefs"))
+                if isinstance(a, Mapping)
+                and a.get("name") == "columns"
+                and isinstance(a.get("relationshipTypeName"), str)
+            ]
+            if len(names) < 2:
+                return doc
+            # The type's own relationship first: the inherited one is the one Atlas read.
+            names.sort(key=lambda name: not name.startswith(str(type_name)))
+            for name in names:
+                relationship = _mapping(
+                    await self._get_model(f"/v2/types/typedef/name/{segment(name)}")
+                )
+                label = relationship.get("relationshipLabel") or f"r:{name}"
+                found = await self._related(guid, str(label))
+                if found:
+                    refs = [
+                        {k: h.get(k) for k in ("guid", "typeName", "displayText")} for h in found
+                    ]
+                    return {
+                        "entity": {
+                            **entity,
+                            "relationshipAttributes": {**relations, "columns": refs},
+                        },
+                        "referredEntities": {
+                            **_mapping(_mapping(doc).get("referredEntities")),
+                            **{h["guid"]: h for h in found},
+                        },
+                    }
+        except (AtlasError, ValueError):
+            pass
+        return doc
+
+    async def _related(self, guid: str, label: str) -> list[Mapping[str, Any]]:
+        """The headers of the active entities joined to ``guid`` by the relationship
+        ``label``, without those hidden from the caller."""
+        found: list[Mapping[str, Any]] = []
+        for offset in range(0, MAX_ITEMS, _COLUMNS_PAGE):
+            doc = await self._get(
+                "/v2/search/relationship",
+                {
+                    "guid": guid,
+                    "relation": label,
+                    "attributes": _COLUMN_ATTRIBUTES,
+                    "excludeDeletedEntities": True,
+                    "includeClassificationAttributes": True,
+                    "limit": _COLUMNS_PAGE,
+                    "offset": offset,
+                },
+            )
+            page = _list(_mapping(doc).get("entities"))
+            found += [
+                h
+                for h in page
+                if isinstance(h, Mapping) and isinstance(h.get("guid"), str) and h["guid"] != "-1"
+            ]
+            if len(page) < _COLUMNS_PAGE:
+                break
+        return found
 
     def _entity_answer(self, doc: Any, columns: bool = False, column_offset: int = 0) -> str:
         doc = doc if isinstance(doc, Mapping) else {}
@@ -425,6 +609,8 @@ class AtlasTools:
                 answer.get("relations", {}).pop("columns_cut", None)
                 if not answer.get("relations"):
                     answer.pop("relations", None)
+            else:
+                answer["hint"] = NO_COLUMNS
             length = self._slice(answer, "columns", cols, column_offset, "next_column_offset")
             note(entities=[answer["guid"]] if answer.get("guid") else [], rows=1)
             return self._bounded_page(
@@ -462,7 +648,7 @@ class AtlasTools:
                 f"/v2/entity/uniqueAttribute/type/{segment(type_name)}",
                 {"attr:qualifiedName": qualified_name, "minExtInfo": True},
             )
-            return self._entity_answer(doc)
+            return self._entity_answer(await self._with_columns(doc))
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc, HINTS_BY_NAME)
 
@@ -511,6 +697,7 @@ class AtlasTools:
                 except (AtlasNotFound, AtlasBadRequest):
                     continue  # not a table of this type, or a type this Atlas does not have
                 self._table_type[catalog] = type_name
+                doc = await self._with_columns(doc)
                 return self._entity_answer(doc, columns=True, column_offset=column_offset)
             raise AtlasNotFound(
                 f"atlas holds no table {qualified!r} of the types "
