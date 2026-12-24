@@ -53,6 +53,12 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 - A DSL query Atlas fails to run answered that no address of `ATLAS_URL` answered, and was sent
   to the next address: it now says that Atlas failed on the request, and how to write it.
 
+### Security
+
+- The UBI 9 image is built on `ubi9/python-312-minimal:9.9-1798043925`, which brings the fixed
+  `sqlite-libs`, `shadow-utils` and `libxml2` (CVE-2026-154740, CVE-2026-154739 and
+  CVE-2026-150246, high).
+
 ## [0.1.0] - 2026-12-18
 
 The first release: a read-only MCP server for Apache Atlas. An agent reads the catalogue under
