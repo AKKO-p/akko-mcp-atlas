@@ -24,7 +24,7 @@ starts) are replayed by their `run.sh`, whose header says what to give it.
 
 | Setup | State |
 |---|---|
-| `service` mode, Basic, direct to Apache Atlas 2.3.0 (container) | tested by the nightly integration (`integration/`): the fifteen tools, `/ready`, the audit |
+| `service` mode, Basic, direct to Apache Atlas 2.3.0 (container) | tested by the nightly integration (`integration/`): the eighteen tools, `/ready`, the audit |
 | `service` mode, Basic, direct to an Atlas 2.1 shipped in a Hadoop distribution (TLS) | tested by hand: the tools, `/ready`, `--check --strict` |
 | `service` mode, Basic, to a running Atlas 2.1 shipped in a Hadoop distribution (plain http, through a loopback relay) | tested by `integration/cluster/`: the tools, `/ready`, the account held after a `401` and released when its secret file changes, the limits per caller and per pod, the audit against its schema, `X-Request-Id` |
 | `jwt` mode, token exchange with Keycloak | the exchange is tested by the nightly integration; the integration has no Knox, so Atlas refuses the exchanged token, as expected |

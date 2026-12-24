@@ -30,12 +30,15 @@ ATLAS_ADMIN = ("admin", "admin")
 # Both servers live in the Atlas container's network namespace (compose.yaml).
 SERVICE = "http://atlas:3000/mcp"
 JWT = "http://atlas:3100/mcp"
-FIFTEEN_TOOLS = {
+EIGHTEEN_TOOLS = {
     "search_entities",
     "search_dsl",
     "get_entity",
+    "get_entities",
     "get_entity_by_name",
+    "list_catalog_tables",
     "describe_catalog_table",
+    "describe_catalog_tables",
     "get_entity_classifications",
     "get_entity_audit",
     "get_lineage",
@@ -48,6 +51,7 @@ FIFTEEN_TOOLS = {
     "get_server_info",
 }
 DB_QN, TABLE_QN = "it_sales@primary", "it_sales.orders@primary"
+NO_GUID = "00000000-0000-4000-8000-000000000000"
 ICE_QN, ICE_TEXT = "it_sales.events@primary", "Events of the integration run"
 TABLE_TEXT = "Purchase orders of the integration run"
 RESULTS: list[tuple[str, bool, str]] = []
@@ -249,6 +253,14 @@ async def service_session(init, s, call) -> dict:
         "described": await call("describe_catalog_table", table="lake.it_sales.orders"),
         "iceberg": await call("describe_catalog_table", table="lake.it_sales.events"),
         "database": await call("search_entities", database="it_sales"),
+        "listed": await call("list_catalog_tables", catalog="lake", schema="it_sales"),
+        "several": await call(
+            "describe_catalog_tables",
+            tables=["events", "orders", "absent"],
+            catalog="lake",
+            schema="it_sales",
+        ),
+        "entities": await call("get_entities", guids=[entity.get("guid", NO_GUID), NO_GUID]),
         "unmapped": await call("describe_catalog_table", table="other.it_sales.orders"),
         "dsl": await call("search_dsl", query='hive_table where name = "orders"'),
         "empty": await call("search_entities"),
@@ -263,7 +275,7 @@ def check_service() -> None:
     door(SERVICE)
     got = use(SERVICE, token("alice", "mcp-host"), service_session)
     tools = got["tools"]
-    check("service: the fifteen tools are listed", set(tools) == FIFTEEN_TOOLS, sorted(tools))
+    check("service: the eighteen tools are listed", set(tools) == EIGHTEEN_TOOLS, sorted(tools))
     check(
         "service: every tool is annotated read-only and not destructive",
         all(a and a.read_only_hint and not a.destructive_hint for a in tools.values()),
@@ -328,6 +340,33 @@ def check_service() -> None:
         got["database"],
     )
     check(
+        "list_catalog_tables: the tables of a schema by their Trino names, with their comment",
+        [(t.get("name"), t.get("description")) for t in got["listed"].get("tables", [])]
+        == [("lake.it_sales.events", ICE_TEXT), ("lake.it_sales.orders", TABLE_TEXT)],
+        got["listed"],
+    )
+    check(
+        "describe_catalog_tables: two tables with their columns, an absent one named",
+        [
+            (t.get("name"), "id" in [c.get("name") for c in t.get("columns", [])])
+            for t in got["several"].get("tables", [])
+        ]
+        == [("lake.it_sales.events", True), ("lake.it_sales.orders", False)]
+        and got["several"].get("not_found") == ["lake.it_sales.absent"],
+        got["several"],
+    )
+    check(
+        "get_entities: the entity Atlas holds, and the one it does not",
+        [e.get("name") for e in got["entities"].get("entities", [])] == ["orders"]
+        and got["entities"].get("not_read") == [NO_GUID],
+        got["entities"],
+    )
+    check(
+        "service: the host is told how to read the catalogue in few calls",
+        "list_catalog_tables" in got["instructions"],
+        got["instructions"],
+    )
+    check(
         "describe_catalog_table: a catalog mapped to no cluster is refused, naming the setting",
         got["unmapped"].get("kind") == "invalid_argument"
         and "ATLAS_CLUSTERS" in got["unmapped"].get("error", ""),
@@ -389,7 +428,9 @@ def check_jwt() -> None:
         r.text,
     )
     got = use(JWT, alice, jwt_session)
-    check("jwt: the fifteen tools are listed", got["tools"] == FIFTEEN_TOOLS, sorted(got["tools"]))
+    check(
+        "jwt: the eighteen tools are listed", got["tools"] == EIGHTEEN_TOOLS, sorted(got["tools"])
+    )
     info = got["info"]
     # This Atlas has no Knox: it refuses the exchanged token, and the server says so. A refusal
     # by the identity provider would name it instead.

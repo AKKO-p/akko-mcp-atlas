@@ -8,6 +8,14 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ### Added
 
+- `list_catalog_tables`: the tables of a Trino schema with their comments, owners and
+  classifications, or the schemas of a catalog, in one call.
+- `describe_catalog_tables`: several tables with their columns in one call, 20 tables and 500
+  columns at most; it names those left for the next.
+- `get_entities`: up to 50 entities by their GUIDs in one call; one that is missing or hidden does
+  not hide the others.
+- The instructions sent to MCP hosts tell an agent how to read the catalogue in few calls, with
+  the tools the server exposes.
 - `search_entities` takes `database`: the tables of a Hive database (a Trino schema), Iceberg ones
   included, or its columns, by one exact query.
 - `ATLAS_CATALOG_TABLE_TYPES` (chart: `atlas.catalogTableTypes`): the table types each Trino catalog

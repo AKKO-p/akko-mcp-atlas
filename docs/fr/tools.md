@@ -4,7 +4,7 @@
 
 ## Vue d'ensemble
 
-Le serveur expose quinze outils, en sept groupes (`MCP_TOOLSETS`). Tous lisent : le client Atlas
+Le serveur expose dix-huit outils, en sept groupes (`MCP_TOOLSETS`). Tous lisent : le client Atlas
 n'envoie que des `GET`, quels que soient les arguments.
 
 | Groupe | Outil | Ce qu'il lit | Point d'Atlas (`/api/atlas` + ) |
@@ -12,8 +12,11 @@ n'envoie que des `GET`, quels que soient les arguments.
 | `search` | `search_entities` | une recherche basique : texte, type, classification, terme de glossaire, base, par pages | `/v2/search/basic`, ou `/v2/search/dsl` avec `database` ; `/v2/entity/bulk` pour les commentaires |
 | `search` | `search_dsl` | une requête dans le DSL d'Atlas, par pages | `/v2/search/dsl`, `/v2/entity/bulk` pour les commentaires |
 | `entity` | `get_entity` | une entité par son GUID | `/v2/entity/guid/{guid}` |
+| `entity` | `get_entities` | plusieurs entités par leurs GUID | `/v2/entity/bulk` |
 | `entity` | `get_entity_by_name` | une entité par son type et son nom qualifié | `/v2/entity/uniqueAttribute/type/{type}` |
+| `entity` | `list_catalog_tables` | les tables d'un schéma Trino, ou les schémas d'un catalogue, par pages | `/v2/search/dsl`, `/v2/entity/bulk` pour les commentaires |
 | `entity` | `describe_catalog_table` | une table par son nom Trino, avec ses colonnes | `/v2/entity/uniqueAttribute/type/{type}` |
+| `entity` | `describe_catalog_tables` | plusieurs tables par leurs noms Trino, avec leurs colonnes | `/v2/search/dsl`, `/v2/entity/bulk` |
 | `entity` | `get_entity_classifications` | les classifications d'une entité | `/v2/entity/guid/{guid}/classifications` |
 | `entity` | `get_entity_audit` | les derniers changements d'une entité | `/v2/entity/{guid}/audit` |
 | `lineage` | `get_lineage` | d'où viennent les données d'une entité, et où elles vont | `/v2/lineage/{guid}` |
@@ -30,12 +33,14 @@ Ce que tous les outils ont en commun :
 - **Peu de requêtes.** Un outil envoie une requête à Atlas, ou quelques-unes quelle que soit la
   longueur de sa réponse : une recherche en ajoute une par lot de 50 tables ou colonnes sans
   description, pour lire leur commentaire, et une table dont Atlas a omis les colonnes ajoute les
-  lectures qui les trouvent ([describe_catalog_table](#describe_catalog_table)). L'audit les
+  lectures qui les trouvent ([describe_catalog_table](#describe_catalog_table)). Les outils
+  qui lisent beaucoup de choses (`list_catalog_tables`, `describe_catalog_tables`, `get_entities`)
+  les lisent ensemble, et nomment ce qui reste pour un autre appel. L'audit les
   compte (`atlas_requests`).
 - **Annotations.** `readOnlyHint` vrai, `destructiveHint` faux, `idempotentHint` vrai et
   `openWorldHint` faux : un hôte peut se passer de sa confirmation.
-- **Schémas simples.** Les arguments sont des chaînes, des entiers, des booléens et des
-  énumérations, avec des valeurs par défaut ; aucun schéma n'utilise `anyOf`, que certains modèles
+- **Schémas simples.** Les arguments sont des chaînes, des entiers, des booléens, des
+  énumérations et des listes de chaînes ; aucun schéma n'utilise `anyOf`, que certains modèles
   (dont ceux de Mistral) gèrent mal. Un nombre ou une profondeur de `0` vaut le défaut du serveur.
 - **Une réponse, en texte.** Un outil répond du JSON compact, une fois, comme texte de son
   résultat, sans schéma de sortie ni copie structurée : le modèle lit chaque octet une fois.
@@ -83,6 +88,12 @@ vient-elle ? », prend trois appels :
 2. `get_term` avec le GUID d'un terme que porte la colonne, pour sa définition ;
 3. `get_lineage` avec le GUID de la table, direction `INPUT`, pour les tables et les processus en
    amont.
+
+Pour connaître un schéma entier, deux appels suffisent : `list_catalog_tables` avec `hive` et
+`finance` répond toutes les tables avec leur description, et `describe_catalog_tables` avec les
+noms de celles qui l'intéressent répond leurs colonnes. Le serveur le dit à chaque hôte, dans les
+`instructions` de l'initialisation MCP, pour les seuls outils qu'il expose ; un hôte peut les
+transmettre à son modèle, ou non.
 
 Quand l'agent ne connaît aucun nom, `search_entities` en trouve un (`query`, `type_name`,
 `classification`) ; `list_types` et `get_type` lui disent quels types et attributs une requête DSL
@@ -174,6 +185,23 @@ La réponse contient `guid`, `type`, `name`, `qualified_name`, `status`, `descri
 `meanings` est omise (les mêmes termes que `terms`), tout comme `ddlQueries` (les instructions
 DDL qu'Atlas garde d'une table).
 
+### get_entities
+
+| Argument | Type | Défaut | Sens |
+|---|---|---|---|
+| `guids` | liste de chaînes | obligatoire | les GUID des entités, 50 au plus |
+
+```json
+{"name": "get_entities", "arguments": {"guids": ["3f6c1a52-8e0b-4b8e-9d2a-5c7e2f1b9a10", "9a1e07c4-52d1-4c0f-8a77-1be0c2d3e4f5"]}}
+```
+
+La réponse liste `entities`, dans l'ordre demandé, chacune comme `get_entity` la répond, sans ses
+relations. Atlas refuse une liste entière pour un seul GUID qu'il n'a pas, ou qu'il cache à
+l'appelant : le serveur coupe alors la liste en deux pour le trouver, en 12 requêtes au plus, et
+le nomme dans `not_read`. `entities_left` nomme celles à demander dans un autre appel : au-delà de
+la taille de la réponse, ou non tranchées dans les 12 requêtes. Quand aucune ne peut être lue, la
+réponse est `not_found`.
+
 ### get_entity_by_name
 
 | Argument | Type | Défaut | Sens |
@@ -186,6 +214,33 @@ DDL qu'Atlas garde d'une table).
 ```
 
 La réponse est celle de `get_entity`.
+
+### list_catalog_tables
+
+| Argument | Type | Défaut | Sens |
+|---|---|---|---|
+| `catalog` | chaîne | obligatoire | le catalogue Trino, l'un de ceux d'`ATLAS_CLUSTERS` |
+| `schema` | chaîne | `""` | le schéma (la base Hive) ; vide, les schémas du catalogue sont listés |
+| `name_contains` | chaîne | `""` | garder les noms qui le contiennent |
+| `limit` | entier | `0` | éléments de la page ; `0` vaut `MCP_SEARCH_MAX_LIMIT` |
+| `offset` | entier | `0` | où commence la page, jusqu'à `MCP_SEARCH_MAX_OFFSET` |
+
+```json
+{"name": "list_catalog_tables", "arguments": {"catalog": "hive", "schema": "finance"}}
+```
+
+La réponse liste `tables` (ou `schemas`), triées par nom, chacune avec son `name` Trino, `guid`,
+`type`, `description` (ou son commentaire), `owner`, `classifications`, `terms` et `labels` ; puis
+`count`, et `next_offset` quand il peut y en avoir d'autres. La liste est exacte : les tables de ce
+schéma sur le cluster de ce catalogue. Avec `ATLAS_CATALOG_TABLE_TYPES`, elle garde les types que
+le catalogue lit. Une liste vide porte un `hint`.
+
+```json
+{"catalog": "hive", "tables": [
+  {"guid": "3f6c...", "type": "hive_table", "name": "hive.finance.payments",
+   "description": "One row per card payment.", "owner": "finance-data", "classifications": ["PCI"]}],
+ "count": 1}
+```
 
 ### describe_catalog_table
 
@@ -231,6 +286,28 @@ catalogue qu'`ATLAS_CLUSTERS` associe à ce cluster, et qui lit les tables de ce
 `ATLAS_CATALOG_TABLE_TYPES` le dit. Il figure sur chaque entité de table de
 chaque réponse (recherches et lignage compris), pour qu'un agent passe d'Atlas à une requête sur
 akko-mcp-trino sans deviner. Une colonne qui n'est pas `ACTIVE` est omise.
+
+### describe_catalog_tables
+
+| Argument | Type | Défaut | Sens |
+|---|---|---|---|
+| `tables` | liste de chaînes | obligatoire | les tables, sous la forme `catalogue.schéma.table` ; ou des noms seuls, avec `catalog` et `schema` ; 100 au plus |
+| `catalog` | chaîne | `""` | le catalogue Trino des noms seuls |
+| `schema` | chaîne | `""` | le schéma des noms seuls |
+
+```json
+{"name": "describe_catalog_tables", "arguments": {"tables": ["payments", "refunds"], "catalog": "hive", "schema": "finance"}}
+```
+
+La réponse liste `tables`, dans l'ordre demandé, chacune comme `list_catalog_tables` la répond,
+plus ses `columns` dans leur position (`name`, `type`, `description`, `classifications`, `terms`).
+Un appel lit 20 tables et 500 colonnes au plus : `tables_left` nomme les autres, à demander dans
+l'appel suivant. `not_found` nomme les tables qu'Atlas n'a pas, ou qu'il cache. Une table de plus
+de 500 colonnes vient sans elles, comptées dans `columns_cut` : `describe_catalog_table` la lit
+par pages, et donne le GUID de chaque colonne et les clés de partition.
+
+Les colonnes sont trouvées par leurs noms qualifiés, quelle que soit la relation qui les lie à
+leur table : celles d'une table Iceberg le sont donc comme celles d'une table Hive.
 
 ### get_entity_classifications
 

@@ -36,7 +36,7 @@ def _listed(mcp):
     return [tool.name for tool in anyio.run(mcp.list_tools)]
 
 
-def test_seven_groups_hold_the_fifteen_tools_once_each():
+def test_seven_groups_hold_the_eighteen_tools_once_each():
     """Every built-in tool is in one group exactly."""
     assert list(TOOLSETS) == [
         "search",
@@ -48,7 +48,7 @@ def test_seven_groups_hold_the_fifteen_tools_once_each():
         "admin",
     ]
     flat = [name for group in TOOLSETS.values() for name in group]
-    assert flat == list(BUILTIN_TOOLS) and len(set(flat)) == 15
+    assert flat == list(BUILTIN_TOOLS) and len(set(flat)) == 18
 
 
 def test_the_default_exposes_every_tool_and_says_nothing_of_them():

@@ -24,7 +24,7 @@ kerbérisé que l'essai démarre) se rejouent par leur `run.sh`, dont l'en-tête
 
 | Montage | État |
 |---|---|
-| mode `service`, Basic, en direct vers Apache Atlas 2.3.0 (conteneur) | testé par l'intégration de nuit (`integration/`) : les quinze outils, `/ready`, l'audit |
+| mode `service`, Basic, en direct vers Apache Atlas 2.3.0 (conteneur) | testé par l'intégration de nuit (`integration/`) : les dix-huit outils, `/ready`, l'audit |
 | mode `service`, Basic, en direct vers un Atlas 2.1 livré dans une distribution Hadoop (TLS) | testé à la main : les outils, `/ready`, `--check --strict` |
 | mode `service`, Basic, vers un Atlas 2.1 en service livré dans une distribution Hadoop (http simple, par un relais en boucle locale) | testé par `integration/cluster/` : les outils, `/ready`, le compte retenu après un `401` et libéré quand son fichier de secret change, les limites par appelant et par pod, l'audit contre son schéma, `X-Request-Id` |
 | mode `jwt`, échange de jetons avec Keycloak | l'échange est testé par l'intégration de nuit ; l'intégration n'a pas de Knox, donc Atlas refuse le jeton échangé, comme prévu |

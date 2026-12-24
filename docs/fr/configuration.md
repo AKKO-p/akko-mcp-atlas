@@ -96,15 +96,16 @@ démarrer.
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `MCP_TOOLSETS` | groupes d'outils intégrés, séparés par des virgules : `search`, `entity`, `lineage`, `glossary`, `types`, `relationship`, `admin` (voir [Les outils](tools.md#vue-densemble)). Avec une valeur vide, aucun groupe | non défini : tous les groupes, les quinze outils |
+| `MCP_TOOLSETS` | groupes d'outils intégrés, séparés par des virgules : `search`, `entity`, `lineage`, `glossary`, `types`, `relationship`, `admin` (voir [Les outils](tools.md#vue-densemble)). Avec une valeur vide, aucun groupe | non défini : tous les groupes, les dix-huit outils |
 | `MCP_TOOLS` | outils intégrés ajoutés aux groupes, séparés par des virgules | aucun |
 | `MCP_EXCLUDE_TOOLS` | outils retirés, séparés par des virgules, ceux d'un plugin ou d'une extension compris ; l'emporte sur les deux autres | aucun |
 | `MCP_READ_ONLY` | gardé pour les outils d'écriture d'une version ultérieure : cette version n'en a aucun, et `false` est une erreur de démarrage | `true` |
 
 Un outil retiré n'est pas enregistré : il est absent de `tools/list`, et un appel à cet outil est
 refusé comme un appel à un outil inconnu. Un nom qui n'est ni un groupe ni un outil empêche le
-démarrage, tout comme un choix qui ne laisse aucun outil. Quand moins de quinze outils intégrés
-sont exposés, les instructions envoyées aux hôtes MCP les listent.
+démarrage, tout comme un choix qui ne laisse aucun outil. Les instructions envoyées aux hôtes
+MCP disent à un agent comment lire le catalogue en peu d'appels, avec les seuls outils exposés ;
+quand moins de dix-huit outils intégrés sont exposés, elles les listent aussi.
 
 ## Bornes des outils
 

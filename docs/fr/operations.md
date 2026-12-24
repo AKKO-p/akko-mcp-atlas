@@ -42,8 +42,9 @@ hôte. Le serveur avertit dans ces cas, avec ce texte :
 | Kerberos avec une adresse `http` vers un autre hôte (mode `service`) | `ATLAS_URL has an http address: Kerberos authenticates the account, but nothing authenticates Atlas or protects its answers without https` |
 | `OTEL_PYTHON_TRACER_PROVIDER` ne nomme aucun fournisseur installé | `OTEL_PYTHON_TRACER_PROVIDER names no installed tracer provider (no OpenTelemetry SDK provides it here): ignored, and the server emits no span` (démarrage et `--check` seulement) |
 
-Quand moins des quinze outils intégrés sont exposés, les instructions listent aussi ceux qui le
-sont.
+Les instructions disent ensuite à un agent comment lire le catalogue en peu d'appels
+([Les outils](tools.md#le-chemin-que-suit-un-agent)) et, quand moins des dix-huit outils intégrés
+sont exposés, listent ceux qui le sont.
 
 ## Vérifier une configuration
 

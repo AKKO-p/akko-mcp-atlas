@@ -21,9 +21,9 @@ request it sends to Atlas is a `GET`: no tool writes.
 - **Bounded and audited.** Pages, lineage depth, answer size and a time budget per tool call,
   one audit line per call and per refusal, JSON lines on request, and no token, password or
   address ever written to the logs.
-- **Fifteen tools** in seven groups, for any MCP host and any model: `search_entities`,
-  `search_dsl`, `get_entity`, `get_entity_by_name`, `describe_catalog_table`,
-  `get_entity_classifications`, `get_entity_audit`, `get_lineage`, `list_glossaries`,
+- **Eighteen tools** in seven groups, for any MCP host and any model: `search_entities`,
+  `search_dsl`, `get_entity`, `get_entities`, `get_entity_by_name`, `list_catalog_tables`,
+  `describe_catalog_table`, `describe_catalog_tables`, `get_entity_classifications`, `get_entity_audit`, `get_lineage`, `list_glossaries`,
   `get_glossary`, `get_term`, `list_types`, `get_type`, `get_relationship`, `get_server_info`.
   Every error carries a `kind` that says what to do about it.
 

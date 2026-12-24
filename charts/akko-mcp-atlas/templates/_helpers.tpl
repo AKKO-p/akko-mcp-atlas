@@ -70,7 +70,7 @@ app.kubernetes.io/component: server
 {{- define "mcp-atlas.toolsets" -}}
 {{- toJson (dict
   "search" (list "search_entities" "search_dsl")
-  "entity" (list "get_entity" "get_entity_by_name" "describe_catalog_table" "get_entity_classifications" "get_entity_audit")
+  "entity" (list "get_entity" "get_entities" "get_entity_by_name" "list_catalog_tables" "describe_catalog_table" "describe_catalog_tables" "get_entity_classifications" "get_entity_audit")
   "lineage" (list "get_lineage")
   "glossary" (list "list_glossaries" "get_glossary" "get_term")
   "types" (list "list_types" "get_type")

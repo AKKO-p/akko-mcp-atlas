@@ -32,6 +32,7 @@ from akko_mcp_atlas.server import (
     _trace_of,
     bind_mcp_client,
     build_server,
+    guidance_for,
     instructions_for,
     request_binding,
 )
@@ -82,10 +83,13 @@ def test_the_hosts_are_told_the_warnings_and_the_tools_exposed():
     )
 
 
-def test_a_configuration_that_leaves_nothing_open_tells_nothing():
-    """The default modes, every tool: no instruction."""
-    assert instructions_for(Config(identity_mode="impersonation")) == ""
-    assert instructions_for(Config(identity_mode="jwt"), settings()) == ""
+def test_a_configuration_that_leaves_nothing_open_tells_the_guidance_only():
+    """The default modes, every tool: how to read the catalogue, and no warning."""
+    for config, given in (
+        (Config(identity_mode="impersonation"), None),
+        (Config(identity_mode="jwt"), settings()),
+    ):
+        assert instructions_for(config, given) == guidance_for(config) != ""
 
 
 # _AuditedServer
@@ -215,7 +219,7 @@ def test_an_exclusion_of_no_tool_or_of_every_tool_refuses_to_start():
 # build_server
 
 
-def test_the_server_registers_the_fifteen_tools_over_the_atlas_given():
+def test_the_server_registers_the_eighteen_tools_over_the_atlas_given():
     """The built-in tools, answering from the transport given, exposed in order."""
     exposed = []
     mcp, client = _build(tools_exposed=exposed.extend)
@@ -253,7 +257,7 @@ def _jwt_settings():
 
 def test_the_jwt_mode_needs_a_token_exchange_it_can_work_with():
     """Without the exchange settings it refuses to start; with them, or an exchange given,
-    it starts and says nothing to the hosts."""
+    it starts and warns the hosts of nothing."""
     config = Config(identity_mode="jwt")
     with pytest.raises(ValueError, match="ATLAS_TOKEN_EXCHANGE_URL"):
         _build(config, settings=_jwt_settings())
@@ -271,7 +275,7 @@ def test_the_jwt_mode_needs_a_token_exchange_it_can_work_with():
         return FakeMCP()
 
     _build(configured, settings=_jwt_settings(), mcp_factory=factory)
-    assert names == [("atlas-mcp", {})], "no instruction when nothing is to be told"
+    assert names == [("atlas-mcp", {"instructions": guidance_for(configured)})]
     _build(configured, settings=_jwt_settings(), exchange=TokenExchange(configured))
 
 

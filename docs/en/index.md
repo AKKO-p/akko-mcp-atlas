@@ -35,7 +35,7 @@ These pages describe `main`. The documentation of a release is at its tag.
 
 | Page | What it covers |
 |---|---|
-| [The tools](tools.md) | the fifteen tools, their arguments, their answers, their bounds, their errors |
+| [The tools](tools.md) | the eighteen tools, their arguments, their answers, their bounds, their errors |
 | [Configuration](configuration.md) | every `ATLAS_*` and `MCP_*` variable, with its default and its limits |
 | [Security](security.md) | what read-only covers, Atlas and Ranger first, untrusted catalogue text, the requests sent to Atlas |
 | [Audit](audit.md) | every field of the audit line, the refusals, the start and stop, joining a call to Atlas and Ranger |

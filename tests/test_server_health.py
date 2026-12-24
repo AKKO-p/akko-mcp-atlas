@@ -24,7 +24,7 @@ from akko_mcp_atlas.health import (
     readiness_code,
 )
 from akko_mcp_atlas.metrics import Metrics
-from akko_mcp_atlas.server import build_server
+from akko_mcp_atlas.server import build_server, guidance_for
 from tests.atlas_double import TABLE_GUID, FakeAtlas, header
 from tests.tool_doubles import FakeMCP, core_config, settings
 
@@ -89,7 +89,7 @@ def test_service_mode_is_announced_to_every_host_in_the_initialization_instructi
     assert "MCP_AUTH_ENABLED=false" in text
 
 
-def test_a_mode_that_runs_as_the_caller_sends_no_instructions():
+def test_a_mode_that_runs_as_the_caller_warns_of_nothing():
     seen = {}
 
     def factory(*args, **kwargs):
@@ -112,7 +112,7 @@ def test_a_mode_that_runs_as_the_caller_sends_no_instructions():
     )
     jwt_settings = settings(ATLAS_IDENTITY_MODE="jwt", ATLAS_USER=None, ATLAS_PASSWORD=None)
     _build(jwt_cfg, settings=jwt_settings, mcp_factory=factory, exchange=_Exchange())
-    assert seen["call"] == (("atlas-mcp",), {})
+    assert seen["call"] == (("atlas-mcp",), {"instructions": guidance_for(jwt_cfg)})
 
 
 def test_a_setting_no_server_can_serve_refuses_to_build():
