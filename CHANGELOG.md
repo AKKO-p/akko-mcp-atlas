@@ -38,6 +38,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   `get_entity` and `get_entity_by_name` when its type extends `hive_table`: such a type defines
   `columns` twice, and Atlas read the inherited relationship. The server reads the type's own; a
   table still without columns says in a `hint` that this is not a fact.
+- `sales.*` in a DSL `like` also found `sales2` and `sales_old`: Atlas reads a dot as any character.
+  The server now sends it as a dot, in the queries of an agent as in its own.
 - A qualified name given as `query` (`finance.payments@primary`) matched the whole catalogue or
   nothing: the part from `@` is left out.
 - A DSL query Atlas fails to run answered that no address of `ATLAS_URL` answered, and was sent

@@ -57,6 +57,11 @@ MAX_ITEMS = 1_000_000
 # within the server's bounds, never a clause that asks Atlas for more.
 _DSL_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
 _DSL_PAGE = re.compile(r"\b(?:limit|offset)\s+\d", re.IGNORECASE)
+# The patterns of a DSL query: every quoted string, with the "like" before it when there is one.
+_DSL_LIKE = re.compile(rf"(\blike\s*)?({_DSL_QUOTED.pattern})", re.IGNORECASE)
+# What Atlas reads in a pattern as a regular expression does, beside * and ?, outside what is
+# already in brackets or escaped.
+_DSL_REGEX = re.compile(r"(\\.|\[[^\]]*\])|([.|+(){}$])")
 # A Hive database, as a DSL query quotes it: nothing that could leave the quotes.
 _DATABASE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 # What follows the @ of a qualified name in a free text: Atlas's index splits the text there
@@ -105,7 +110,7 @@ DATABASE_TABLES = (
 # A table without columns: never told as a fact, since Atlas may fail to answer them.
 NO_COLUMNS = (
     "atlas answered no column of this table, which does not mean it has none: try search_dsl "
-    'with hive_column where qualifiedName like "schema.table.*"'
+    'with hive_column where qualifiedName like "schema[.]table[.]*"'
 )
 DSL_FAILED = (
     "atlas read this DSL query and failed to run it; do not send it again: write it without "
@@ -219,6 +224,11 @@ class AtlasTools:
     async def _get(self, path: str, params: Optional[Mapping[str, Any]] = None) -> Any:
         credentials: Credentials = await self.identity.credentials()
         return await self.client.get(path, params, credentials=credentials)
+
+    async def _dsl(self, query: str, limit: int, offset: int) -> Any:
+        """The answer of a DSL query, the dots of its patterns read as dots (`_literal`)."""
+        params = {"query": _literal(query), "limit": limit, "offset": offset}
+        return await self._get("/v2/search/dsl", params)
 
     async def _get_model(self, path: str, params: Optional[Mapping[str, Any]] = None) -> Any:
         """``_get`` for what changes only with the model of the catalogue (type definitions,
@@ -355,9 +365,7 @@ class AtlasTools:
                     database, query, type_name, classification, include_deleted
                 )
                 note(query=dsl)
-                doc = await self._get(
-                    "/v2/search/dsl", {"query": dsl, "limit": size, "offset": start}
-                )
+                doc = await self._dsl(dsl, size, start)
                 return await self._search_answer(doc, size, start)
             params: dict[str, Any] = {
                 "limit": self._limit(limit),
@@ -485,9 +493,9 @@ class AtlasTools:
         query: Annotated[
             str,
             _arg(
-                'an Atlas DSL query, such as: hive_table where qualifiedName like "sales.*" (the '
+                'an Atlas DSL query, such as: hive_table where qualifiedName like "sales[.]*" (the '
                 "tables of a database: db.name leaves the Iceberg ones out); hive_column "
-                'where qualifiedName like "sales.orders.*" select name, type; hive_table isa '
+                'where qualifiedName like "sales[.]orders[.]*" select name, type; hive_table isa '
                 "PII. No limit "
                 "or offset clause: give them as arguments"
             ),
@@ -510,7 +518,7 @@ class AtlasTools:
                 )
             size, start = self._limit(limit), self._offset(offset)
             note(query=text)
-            doc = await self._get("/v2/search/dsl", {"query": text, "limit": size, "offset": start})
+            doc = await self._dsl(text, size, start)
             return await self._search_answer(doc, size, start)
         except AtlasFailed as exc:
             return error_answer(exc, {"unavailable": DSL_FAILED})
@@ -793,12 +801,16 @@ class AtlasTools:
                 key, pattern, first = "schemas", f"*@{cluster}", "hive_db where"
             dsl = self._names_query(first, pattern, name_contains)
             note(query=dsl)
-            doc = await self._get(
-                "/v2/search/dsl", {"query": dsl, "limit": length_, "offset": start}
-            )
+            doc = await self._dsl(dsl, length_, start)
             page = [h for h in _list(_mapping(doc).get("entities")) if isinstance(h, Mapping)]
             page = page[:length_]
-            seen = [i for i, h in enumerate(page) if h.get("guid") != "-1"]  # hidden: left out
+            own = f"{schema}." if schema else ""  # a table of another schema is never named here
+            seen = [
+                i
+                for i, h in enumerate(page)
+                if h.get("guid") != "-1"  # hidden: left out
+                and str(_mapping(h.get("attributes")).get("qualifiedName")).lower().startswith(own)
+            ]
             items = []
             for header in await self._with_comments([page[i] for i in seen]):
                 item = self.shaper.header(header)
@@ -838,9 +850,7 @@ class AtlasTools:
         found: list[Mapping[str, Any]] = []
         for offset in range(0, MAX_ITEMS, _COLUMNS_PAGE):
             try:
-                doc = await self._get(
-                    "/v2/search/dsl", {"query": dsl, "limit": _COLUMNS_PAGE, "offset": offset}
-                )
+                doc = await self._dsl(dsl, _COLUMNS_PAGE, offset)
             except AtlasBadRequest:
                 break
             page = _list(_mapping(doc).get("entities"))
@@ -1597,6 +1607,21 @@ TITLES: dict[str, str] = {
     "get_relationship": "Read a relationship",
     "get_server_info": "Read the Atlas version",
 }
+
+
+def _literal(dsl: str) -> str:
+    """``dsl`` with only ``*`` and ``?`` left as wildcards in its ``like`` patterns. Atlas runs a
+    pattern as a regular expression, where a dot is any character: ``sales.*`` would also find
+    the tables of ``sales2`` and ``sales_old``. In brackets a character is itself, on every Atlas;
+    a backslash is not read alike by all."""
+
+    def pattern(found: re.Match[str]) -> str:
+        like, quoted = found.group(1), found.group(2)
+        if not like:
+            return found.group(0)
+        return like + _DSL_REGEX.sub(lambda m: m.group(1) or f"[{m.group(2)}]", quoted)
+
+    return _DSL_LIKE.sub(pattern, dsl)
 
 
 def _nearest_first(root: str, nodes: Mapping[str, Any], relations: list[Any]) -> list[str]:
