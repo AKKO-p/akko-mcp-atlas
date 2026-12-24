@@ -80,7 +80,7 @@ HINTS_SEARCH = {
 # A table without columns: never told as a fact, since Atlas may fail to answer them.
 NO_COLUMNS = (
     "atlas answered no column of this table, which does not mean it has none: try search_dsl "
-    'with hive_column where qualifiedName like "schema.table.*"'
+    'with hive_column where qualifiedName like "schema.table[.]*"'
 )
 DSL_FAILED = (
     "atlas read this DSL query and failed to run it; do not send it again: write it without "
@@ -365,7 +365,7 @@ class AtlasTools:
         text = check_type_name(type_name) if type_name else "hive_table"
         if classification:
             text += f" isa {check_type_name(classification, 'classification')}"
-        text += f' where qualifiedName like "{database.lower()}.*"'
+        text += f" where {_in_database(database.lower())}"
         if query:
             check_text(query, "query", self.config.query_max_chars)
             if '"' in query or "\\" in query:
@@ -449,7 +449,7 @@ class AtlasTools:
             str,
             _arg(
                 'an Atlas DSL query, such as: hive_table where name = "sales"; hive_column '
-                'where qualifiedName like "sales.orders.*" select name, type; hive_table isa '
+                'where qualifiedName like "sales.orders[.]*" select name, type; hive_table isa '
                 "PII. No limit "
                 "or offset clause: give them as arguments"
             ),
@@ -1289,6 +1289,13 @@ def _nearest_first(root: str, nodes: Mapping[str, Any], relations: list[Any]) ->
                 seen.add(other)
                 order.append(other)
     return order + [g for g in nodes if g not in seen]
+
+
+def _in_database(name: str, end: str = "") -> str:
+    """The DSL condition of the entities whose qualified name starts with ``name`` and a dot, and
+    finishes with ``end``. Atlas reads a ``like`` as a regular expression, where a bare dot is any
+    character: ``sales.*`` also finds ``sales_archive.orders``, ``sales[.]*`` does not."""
+    return f'qualifiedName like "{name}[.]*{end}"'
 
 
 def _list(value: Any) -> list[Any]:

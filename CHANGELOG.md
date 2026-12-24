@@ -9,7 +9,7 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 ### Added
 
 - `search_entities` takes `database`: the tables of a Hive database (a Trino schema), Iceberg ones
-  included, or its columns, by one exact query.
+  included, or its columns, by one exact query: a database whose name starts the same is left out.
 - `ATLAS_CATALOG_TABLE_TYPES` (chart: `atlas.catalogTableTypes`): the table types each Trino catalog
   reads, so that `trino_names` no longer names an Iceberg table under a Hive catalog of the same
   cluster, nor the reverse. Unset, nothing changes.

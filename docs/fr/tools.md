@@ -136,7 +136,7 @@ ajoute un `hint` sur la façon d'élargir la recherche.
 | `offset` | entier | `0` | comme pour `search_entities` |
 
 ```json
-{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance.payments.*\" select name, type"}}
+{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance.payments[.]*\" select name, type"}}
 ```
 
 La réponse a la forme de celle de `search_entities` ; un `select` répond aussi `columns` et
@@ -147,7 +147,9 @@ vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une requ�
 sans parvenir à l'exécuter (certains `not`, une condition sur un attribut dictionnaire) répond
 `unavailable` avec un `hint` : il faut l'écrire autrement, la renvoyer échoue encore. Mieux vaut
 demander les colonnes d'une table par leur nom qualifié, comme ci-dessus : sur certains Atlas,
-`table.name` ne trouve aucune colonne d'une table Iceberg. Une clause `limit` ou
+`table.name` ne trouve aucune colonne d'une table Iceberg. Atlas lit un `like` comme une expression
+régulière, où un point seul vaut n'importe quel caractère : `[.]` est un vrai point, et écarte
+`payments_old`. Une clause `limit` ou
 `offset` hors des guillemets est refusée (`invalid_argument`) avant qu'Atlas ne soit
 interrogé : la page est donnée par les arguments, pour que `next_offset` reste juste. Le DSL ne
 fait que lire :

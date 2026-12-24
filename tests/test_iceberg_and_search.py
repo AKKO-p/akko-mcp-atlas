@@ -3,6 +3,7 @@ twice (an Iceberg table that extends a Hive one), the tables of a database, a qu
 given as a text, the comments a search leaves out, a DSL query Atlas fails to run."""
 
 import json
+import re
 
 import httpx
 import pytest
@@ -162,7 +163,7 @@ def test_the_trino_names_keep_the_catalogs_that_read_the_type():
     [
         (
             {"database": "Sales"},
-            'hive_table where qualifiedName like "sales.*" and __state = "ACTIVE" orderby name',
+            'hive_table where qualifiedName like "sales[.]*" and __state = "ACTIVE" orderby name',
         ),
         (
             {
@@ -172,7 +173,7 @@ def test_the_trino_names_keep_the_catalogs_that_read_the_type():
                 "query": "*Mail",
                 "include_deleted": True,
             },
-            'hive_column isa PII where qualifiedName like "sales.*" and name like "*mail*" '
+            'hive_column isa PII where qualifiedName like "sales[.]*" and name like "*mail*" '
             "orderby name",
         ),
     ],
@@ -185,6 +186,25 @@ def test_a_database_is_asked_by_qualified_name(args, dsl):
     request = fake.requests[0]
     assert request.url.path == "/api/atlas/v2/search/dsl"
     assert dict(request.url.params) == {"query": dsl, "limit": "1", "offset": "2"}
+
+
+@pytest.mark.parametrize(
+    ("name", "inside"),
+    [
+        ("sales.orders@cm", True),
+        ("sales.Ünï@cm", True),
+        ("sales_archive.orders@cm", False),
+        ("sales-eu.orders@cm", False),
+        ("sales2.orders@cm", False),
+        ("sales@cm", False),
+    ],
+)
+def test_a_database_leaves_out_those_whose_name_starts_the_same(name, inside):
+    """Atlas makes a regular expression of a ``like``: its ``*`` becomes ``.*``, its dot stays, and
+    is any character."""
+    condition = tools_module._in_database("sales", "@cm")
+    pattern = condition.split('"')[1].replace("*", ".*")
+    assert bool(re.fullmatch(pattern, name)) is inside
 
 
 @pytest.mark.parametrize(

@@ -49,6 +49,8 @@ FIFTEEN_TOOLS = {
 }
 DB_QN, TABLE_QN = "it_sales@primary", "it_sales.orders@primary"
 ICE_QN, ICE_TEXT = "it_sales.events@primary", "Events of the integration run"
+# A database whose name starts like the other's: never answered for it.
+NEAR_DB_QN, NEAR_QN = "it_sales_old@primary", "it_sales_old.returns@primary"
 TABLE_TEXT = "Purchase orders of the integration run"
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -163,6 +165,20 @@ def seed() -> None:
                 },
                 "relationshipAttributes": {"db": {"typeName": "hive_db", "guid": "-1"}},
             },
+            {
+                "typeName": "hive_db",
+                "guid": "-20",
+                "attributes": {
+                    "qualifiedName": NEAR_DB_QN,
+                    "name": "it_sales_old",
+                    "clusterName": "primary",
+                },
+            },
+            {
+                "typeName": "hive_table",
+                "attributes": {"qualifiedName": NEAR_QN, "name": "returns", "owner": "integration"},
+                "relationshipAttributes": {"db": {"typeName": "hive_db", "guid": "-20"}},
+            },
         ]
     }
     seed_iceberg(entities["entities"])
@@ -249,6 +265,7 @@ async def service_session(init, s, call) -> dict:
         "described": await call("describe_catalog_table", table="lake.it_sales.orders"),
         "iceberg": await call("describe_catalog_table", table="lake.it_sales.events"),
         "database": await call("search_entities", database="it_sales"),
+        "near": await call("search_entities", database="it_sales_old"),
         "unmapped": await call("describe_catalog_table", table="other.it_sales.orders"),
         "dsl": await call("search_dsl", query='hive_table where name = "orders"'),
         "empty": await call("search_entities"),
@@ -322,10 +339,15 @@ def check_service() -> None:
         got["iceberg"],
     )
     check(
-        "search_entities: the tables of a database, with their comment",
+        "search_entities: the tables of a database and of no other, with their comment",
         [(e.get("name"), e.get("description")) for e in got["database"].get("entities", [])]
         == [("events", ICE_TEXT), ("orders", TABLE_TEXT)],
         got["database"],
+    )
+    check(
+        "search_entities: the database whose name starts the same has its own table",
+        [e.get("name") for e in got["near"].get("entities", [])] == ["returns"],
+        got["near"],
     )
     check(
         "describe_catalog_table: a catalog mapped to no cluster is refused, naming the setting",
