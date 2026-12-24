@@ -3,7 +3,7 @@
     "atlas": {
       "command": "uvx",
       "args": [
-        "akko-mcp-atlas==0.1.0"
+        "akko-mcp-atlas==0.2.0"
       ],
       "env": {
         "MCP_TRANSPORT": "stdio",

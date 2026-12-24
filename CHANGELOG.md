@@ -6,6 +6,11 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+An agent now reads a schema, or several tables, in one call, finds the columns of Iceberg tables
+that were missing, and filters its searches. Nineteen tools, eighteen of them exposed by default.
+
 ### Added
 
 - `list_catalog_tables`: the tables of a Trino schema with their comments, owners and
@@ -247,5 +252,6 @@ Only what ran against a real Atlas is listed as tested ([Compatibility](docs/en/
 - The `impersonation` mode through Knox does not apply: Knox's API topologies take a password or
   a JWT, not SPNEGO, and replace the `doAs` a client sends.
 
-[Unreleased]: https://github.com/AKKO-p/akko-mcp-atlas/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/AKKO-p/akko-mcp-atlas/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/AKKO-p/akko-mcp-atlas/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AKKO-p/akko-mcp-atlas/releases/tag/v0.1.0

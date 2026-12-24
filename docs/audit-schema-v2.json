@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/audit-schema-v2.json",
   "title": "akko-mcp-atlas audit line, version 2",
-  "description": "One line of the mcp.audit logger, as akko-mcp-atlas 0.1.0 writes it: a tool call, a request refused before any tool ran (a refused tool call names its tool and its request: mcp_client, identity_mode, protocol_version, rpc_id, mcp_session, the trace and token_id), the server's start or its stop. In MCP_LOG_FORMAT=json the log line adds level and logger, and its ts is the audit's. An extension may add fields of its own to a tool_call line; none may hold the text of a search or a DSL query, the tracestate or the baggage of a trace context, the token, a password or a value read.",
+  "description": "One line of the mcp.audit logger, as akko-mcp-atlas 0.2.0 writes it: a tool call, a request refused before any tool ran (a refused tool call names its tool and its request: mcp_client, identity_mode, protocol_version, rpc_id, mcp_session, the trace and token_id), the server's start or its stop. In MCP_LOG_FORMAT=json the log line adds level and logger, and its ts is the audit's. An extension may add fields of its own to a tool_call line; none may hold the text of a search or a DSL query, the tracestate or the baggage of a trace context, the token, a password or a value read.",
   "type": "object",
   "required": [
     "ts",

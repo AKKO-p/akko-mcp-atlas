@@ -282,5 +282,13 @@ mémoire d'un pod pour les requêtes qu'il exécute à la fois.
 
 ## Mettre à jour
 
-0.1.0 est la première version. [CHANGELOG.md](../../CHANGELOG.md) dira ce que change chaque
-version.
+[CHANGELOG.md](../../CHANGELOG.md) dit ce que change chaque version.
+
+De la 0.1.0 à la 0.2.0, tous les réglages gardent leur nom. Deux points à vérifier :
+
+- `get_relationship` n'est plus exposé par défaut. Si un agent s'en sert, réglez
+  `MCP_TOOLS=get_relationship` (chart : `server.tools`).
+- Un serveur qui choisit ses outils par groupe (`MCP_TOOLSETS`) reçoit ceux ajoutés au groupe :
+  `get_catalog_overview` dans `search` ; `get_entities`, `list_catalog_tables` et
+  `describe_catalog_tables` dans `entity`. `MCP_EXCLUDE_TOOLS` en retire un. Les nombres de
+  `get_catalog_overview` portent sur tout le catalogue, quel que soit l'appelant.

@@ -274,4 +274,13 @@ requests it runs at once.
 
 ## Upgrading
 
-0.1.0 is the first release. [CHANGELOG.md](../../CHANGELOG.md) will say what each release changes.
+[CHANGELOG.md](../../CHANGELOG.md) says what each release changes.
+
+From 0.1.0 to 0.2.0, every setting keeps its name. Two things to check:
+
+- `get_relationship` is no longer exposed by default. If an agent uses it, set
+  `MCP_TOOLS=get_relationship` (chart: `server.tools`).
+- A server that chooses its tools by group (`MCP_TOOLSETS`) gains those added to the group:
+  `get_catalog_overview` in `search`; `get_entities`, `list_catalog_tables` and
+  `describe_catalog_tables` in `entity`. `MCP_EXCLUDE_TOOLS` leaves one out. The counts of
+  `get_catalog_overview` are of the whole catalogue, whoever asks.

@@ -72,16 +72,16 @@ curl -s -o /dev/null -w '%{http_code}\n' -u "$ATLAS_USER" \
 
 ## MCP hosts and models
 
-The tools' schemas hold strings, integers, booleans and enumerations with defaults, without
+The tools' schemas hold strings, integers, booleans, enumerations and lists of strings, without
 `anyOf`: models that handle `anyOf` badly, Mistral's among them, call them as written. Each
 answer is JSON sent once, as text, without a structured copy, so that the model reads it once.
 Hosts that send `clientInfo` are named in the audit (`mcp_client`); hosts of the 2026-07-28
 revision declare it in every request.
 
-## What 0.1.0 does not do
+## What 0.2.0 does not do
 
 - No write: classifying, assigning terms and editing descriptions are planned for a later
   release, off by default ([Design](design.md#4-second-phase-writing)). `MCP_READ_ONLY=false` is
   refused.
-- No Atlas v1 API, no bulk endpoint, no export or import.
+- No Atlas v1 API, no export or import. The bulk endpoint of entities is read (`GET`), never written.
 - No session with Atlas: every request authenticates on its own.

@@ -72,17 +72,19 @@ curl -s -o /dev/null -w '%{http_code}\n' -u "$ATLAS_USER" \
 
 ## Hôtes MCP et modèles
 
-Les schémas des outils contiennent des chaînes, des entiers, des booléens et des énumérations
+Les schémas des outils contiennent des chaînes, des entiers, des booléens, des énumérations et
+des listes de chaînes
 avec des valeurs par défaut, sans `anyOf` : les modèles qui gèrent mal `anyOf`, dont ceux de
 Mistral, les appellent tels qu'écrits. Chaque réponse est du JSON envoyé une fois, en texte, sans
 copie structurée, pour que le modèle la lise une fois. Les hôtes qui envoient `clientInfo` sont
 nommés dans l'audit (`mcp_client`) ; les hôtes de la révision 2026-07-28 le déclarent dans chaque
 requête.
 
-## Ce que 0.1.0 ne fait pas
+## Ce que 0.2.0 ne fait pas
 
 - Aucune écriture : classifier, affecter des termes et modifier des descriptions sont prévus pour
   une version ultérieure, désactivés par défaut
   ([Conception](conception.md#4-seconde-phase--lécriture)). `MCP_READ_ONLY=false` est refusé.
-- Ni l'API v1 d'Atlas, ni les points en masse, ni l'export ou l'import.
+- Ni l'API v1 d'Atlas, ni l'export ou l'import. Le point d'accès en masse des entités est lu
+  (`GET`), jamais écrit.
 - Aucune session avec Atlas : chaque requête s'authentifie seule.

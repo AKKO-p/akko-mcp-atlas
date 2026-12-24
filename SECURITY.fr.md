@@ -9,7 +9,8 @@ vous y trouvez.
 
 | Version | Prise en charge |
 |---|---|
-| 0.1.x | oui : chaque correctif, dans la dernière version 0.1 |
+| 0.2.x | oui : chaque correctif, dans la dernière version 0.2 |
+| 0.1.x | non : passez à la 0.2 |
 
 ## Signaler une vulnérabilité
 

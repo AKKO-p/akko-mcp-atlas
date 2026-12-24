@@ -138,7 +138,7 @@ le verrou `requirements/image.txt`, à des versions exactes et avec leurs emprei
 signées ([Sécurité](security.md#vérifier-une-version)).
 
 ```bash
-docker build -t akko-mcp-atlas:0.1.0 .
+docker build -t akko-mcp-atlas:0.2.0 .
 read -rs ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET && export ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET
 docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
   -e ATLAS_URL=https://knox.example.com:8443/gateway/default/atlas \
@@ -148,7 +148,7 @@ docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
   -e ATLAS_TOKEN_EXCHANGE_URL=https://idp.example.com/realms/data/protocol/openid-connect/token \
   -e ATLAS_TOKEN_EXCHANGE_CLIENT_ID=akko-mcp-atlas -e ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET \
   -e ATLAS_TOKEN_EXCHANGE_AUDIENCE=knox \
-  akko-mcp-atlas:0.1.0
+  akko-mcp-atlas:0.2.0
 ```
 
 Un `-e` sans valeur transmet la variable de votre shell : aucun secret n'est tapé sur la ligne de
@@ -165,13 +165,13 @@ docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
   -e MCP_JWKS_URL=https://idp.example.com/realms/data/protocol/openid-connect/certs \
   -e MCP_OIDC_ISSUER=https://idp.example.com/realms/data \
   -e MCP_OIDC_AUDIENCE=akko-mcp-atlas -e MCP_JWT_USER_CLAIM=preferred_username \
-  akko-mcp-atlas:0.1.0
+  akko-mcp-atlas:0.2.0
 ```
 
 `--check` fonctionne aussi dans un conteneur :
 
 ```bash
-docker run --rm -e ATLAS_URL=... -e MCP_JWKS_URL=... akko-mcp-atlas:0.1.0 akko-mcp-atlas --check
+docker run --rm -e ATLAS_URL=... -e MCP_JWKS_URL=... akko-mcp-atlas:0.2.0 akko-mcp-atlas --check
 ```
 
 Le système de fichiers racine de l'image peut être en lecture seule : le serveur n'écrit rien sur
