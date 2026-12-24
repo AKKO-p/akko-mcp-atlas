@@ -128,7 +128,7 @@ that matched nothing adds a `hint` on how to widen the search.
 | `offset` | integer | `0` | as for `search_entities` |
 
 ```json
-{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance.payments.*\" select name, type"}}
+{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance[.]payments[.]*\" select name, type"}}
 ```
 
 The answer has the shape of `search_entities`; a `select` also answers `columns` and `rows`, and
@@ -137,7 +137,9 @@ attribute: a text cleaned and cut (named in `cut` as `rows.<column>`), a mapping
 query Atlas cannot parse answers `invalid_argument`, with advice to check the type and attribute
 names (`list_types`, `get_type`). A query Atlas parses and fails to run (some uses of `not`, a
 condition on a map attribute) answers `unavailable` with a `hint`: write it otherwise, sending it
-again fails again. The columns of a table are best asked by their qualified name, as above:
+again fails again. In a `like` pattern, only `*` and `?` are
+wildcards: Atlas reads a dot as any character, so that `finance.*` would also find `finance2` and
+`finance_old`, and the server sends `finance[.]*` in its place. The columns of a table are best asked by their qualified name, as above:
 `table.name` finds no column of an Iceberg table on some Atlas. A `limit` or `offset` clause outside quotes is refused
 (`invalid_argument`) before Atlas is asked: the page is given by the arguments, so that
 `next_offset` stays true. The DSL reads only: Atlas has no DSL statement that writes.

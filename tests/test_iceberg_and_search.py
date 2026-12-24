@@ -162,7 +162,7 @@ def test_the_trino_names_keep_the_catalogs_that_read_the_type():
     [
         (
             {"database": "Sales"},
-            'hive_table where qualifiedName like "sales.*" and __state = "ACTIVE" orderby name',
+            'hive_table where qualifiedName like "sales[.]*" and __state = "ACTIVE" orderby name',
         ),
         (
             {
@@ -172,7 +172,7 @@ def test_the_trino_names_keep_the_catalogs_that_read_the_type():
                 "query": "*Mail",
                 "include_deleted": True,
             },
-            'hive_column isa PII where qualifiedName like "sales.*" and name like "*mail*" '
+            'hive_column isa PII where qualifiedName like "sales[.]*" and name like "*mail*" '
             "orderby name",
         ),
     ],
@@ -284,3 +284,26 @@ def test_a_dsl_query_atlas_failed_to_run_says_to_write_it_otherwise():
     out = run(mcp, "search_dsl", query='hive_table where not owner = "etl"')
     assert out["error"] == "atlas failed on the request" and out["kind"] == "unavailable"
     assert "do not send it again" in out["hint"]
+
+
+@pytest.mark.parametrize(
+    ("query", "sent"),
+    [
+        ('t where qualifiedName like "sales.*"', 't where qualifiedName like "sales[.]*"'),
+        ("t where a LIKE 's.t.*@cm'", "t where a LIKE 's[.]t[.]*@cm'"),
+        ('t where a like "s[.]*" and b = "x.y"', 't where a like "s[.]*" and b = "x.y"'),
+        ('t where a like "s\\.*"', 't where a like "s\\.*"'),
+        (
+            't where a like "*|x|*" or b like "f(1)?"',
+            't where a like "*[|]x[|]*" or b like "f[(]1[)]?"',
+        ),
+        ('t where a = "like" and b = "like s.*"', 't where a = "like" and b = "like s.*"'),
+        ('t where s.name = "x"', 't where s.name = "x"'),
+    ],
+)
+def test_a_dot_of_a_pattern_is_a_dot(query, sent):
+    """Atlas would read it as any character: the tables of sales2 in those of sales. Only the
+    patterns of like change, never an exact value nor what is already in brackets."""
+    mcp, _, fake, _ = atlas_tools()
+    run(mcp, "search_dsl", query=query)
+    assert fake.requests[0].url.params["query"] == sent

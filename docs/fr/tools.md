@@ -136,7 +136,7 @@ ajoute un `hint` sur la façon d'élargir la recherche.
 | `offset` | entier | `0` | comme pour `search_entities` |
 
 ```json
-{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance.payments.*\" select name, type"}}
+{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance[.]payments[.]*\" select name, type"}}
 ```
 
 La réponse a la forme de celle de `search_entities` ; un `select` répond aussi `columns` et
@@ -145,7 +145,9 @@ La réponse a la forme de celle de `search_entities` ; un `select` répond aussi
 `rows.<colonne>`), un dictionnaire écarté en `null`. Une requête qu'Atlas ne sait pas analyser répond `invalid_argument`, avec le conseil de
 vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une requête qu'Atlas analyse
 sans parvenir à l'exécuter (certains `not`, une condition sur un attribut dictionnaire) répond
-`unavailable` avec un `hint` : il faut l'écrire autrement, la renvoyer échoue encore. Mieux vaut
+`unavailable` avec un `hint` : il faut l'écrire autrement, la renvoyer échoue encore. Dans un motif `like`, seuls `*` et `?` sont des
+jokers : Atlas lit un point comme n'importe quel caractère, si bien que `finance.*` trouverait aussi
+`finance2` et `finance_old`, et le serveur envoie `finance[.]*` à sa place. Mieux vaut
 demander les colonnes d'une table par leur nom qualifié, comme ci-dessus : sur certains Atlas,
 `table.name` ne trouve aucune colonne d'une table Iceberg. Une clause `limit` ou
 `offset` hors des guillemets est refusée (`invalid_argument`) avant qu'Atlas ne soit
