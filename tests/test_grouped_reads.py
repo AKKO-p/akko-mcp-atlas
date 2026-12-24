@@ -105,11 +105,11 @@ def test_the_tables_of_a_schema_come_in_one_call_with_their_comments():
 @pytest.mark.parametrize(
     ("catalog", "start"),
     [
-        ("hive", 'Asset where (__typeName = "hive_table") and qualifiedName like "s.*@cm"'),
+        ("hive", 'Asset where (__typeName = "hive_table") and qualifiedName like "s[.]*@cm"'),
         (
             "lake",
             'Asset where (__typeName = "hive_table" or __typeName = "iceberg_table") and '
-            'qualifiedName like "s.*@cm"',
+            'qualifiedName like "s[.]*@cm"',
         ),
     ],
 )
@@ -120,6 +120,14 @@ def test_a_catalog_of_one_type_lists_that_type_only(catalog, start):
     call("list_catalog_tables", catalog=catalog, schema="s", name_contains="ord")
     (asked,) = queries_of(fake)
     assert asked.startswith(start) and "ord" in asked
+
+
+def test_a_table_of_another_schema_is_never_named_in_this_one():
+    """Were Atlas to answer the tables of s2 for s, they would get names Trino does not have."""
+    other = header(guid(2), "hive_table", "s2.t2@cm", "t2")
+    call, _ = tools_over(atlas({"Asset": [table(1), other]}))
+    out = call("list_catalog_tables", catalog="hive", schema="s")
+    assert [t["name"] for t in out["tables"]] == ["hive.s.t1"]
 
 
 def test_without_a_schema_the_schemas_are_listed():

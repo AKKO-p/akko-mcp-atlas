@@ -192,6 +192,16 @@ def seed() -> None:
             },
         ]
     }
+    # A database whose name starts as the first: its table is never one of the first.
+    near = {"qualifiedName": "it_sales2@primary", "name": "it_sales2", "clusterName": "primary"}
+    entities["entities"] += [
+        {"typeName": "hive_db", "guid": "-2", "attributes": near},
+        {
+            "typeName": "hive_table",
+            "attributes": {"qualifiedName": "it_sales2.refunds@primary", "name": "refunds"},
+            "relationshipAttributes": {"db": {"typeName": "hive_db", "guid": "-2"}},
+        },
+    ]
     seed_iceberg(entities["entities"])
     r = httpx.post(f"{ATLAS}/v2/entity/bulk", json=entities, auth=ATLAS_ADMIN, timeout=60)
     check("seed: Atlas creates the database and the table", r.status_code == 200, r.text)
@@ -366,7 +376,7 @@ def check_service() -> None:
         got["iceberg"],
     )
     check(
-        "search_entities: the tables of a database, with their comment",
+        "search_entities: the tables of a database, with their comment, none of it_sales2",
         [(e.get("name"), e.get("description")) for e in got["database"].get("entities", [])]
         == [("events", ICE_TEXT), ("orders", TABLE_TEXT)],
         got["database"],
@@ -393,7 +403,7 @@ def check_service() -> None:
     )
     check(
         "get_catalog_overview: how many tables of each type",
-        got["overview"].get("tables") == {"hive_table": 1, "iceberg_table": 1},
+        got["overview"].get("tables") == {"hive_table": 2, "iceberg_table": 1},
         got["overview"],
     )
     check(
@@ -403,7 +413,7 @@ def check_service() -> None:
         got["by_guid"],
     )
     check(
-        "list_catalog_tables: the tables of a schema by their Trino names, with their comment",
+        "list_catalog_tables: the tables of a schema by their Trino names, none of it_sales2",
         [(t.get("name"), t.get("description")) for t in got["listed"].get("tables", [])]
         == [("lake.it_sales.events", ICE_TEXT), ("lake.it_sales.orders", TABLE_TEXT)],
         got["listed"],

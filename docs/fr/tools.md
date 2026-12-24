@@ -128,8 +128,7 @@ nom. Il est exact : un texte libre comme
 `database`, `owner`, `label`, `modified_after` ou `missing`, `query` ne porte que sur les noms, et
 `term` est refusé.
 
-Atlas ne sait pas dire ce qui manque, et répond un label approximativement (`gold` pour `gol`) :
-avec `missing` ou `label`, le serveur lit les entités par pages, 500 par appel au plus, et vérifie
+Atlas ne sait pas dire ce qui manque : avec `missing`, le serveur lit les entités par pages, 500 par appel au plus, et vérifie
 chacune. La page peut alors être courte, ou vide, et avoir quand même un `next_offset`, qui compte
 les entités lues : la fin est une réponse qui n'en a pas. Une entité dont le commentaire n'a pas
 pu être lu est comptée dans `not_checked`, jamais donnée comme n'en ayant pas.
@@ -162,7 +161,7 @@ ajoute un `hint` sur la façon d'élargir la recherche.
 | `offset` | entier | `0` | comme pour `search_entities` |
 
 ```json
-{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance.payments.*\" select name, type"}}
+{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance[.]payments[.]*\" select name, type"}}
 ```
 
 La réponse a la forme de celle de `search_entities` ; un `select` répond aussi `columns` et
@@ -171,7 +170,9 @@ La réponse a la forme de celle de `search_entities` ; un `select` répond aussi
 `rows.<colonne>`), un dictionnaire écarté en `null`. Une requête qu'Atlas ne sait pas analyser répond `invalid_argument`, avec le conseil de
 vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une requête qu'Atlas analyse
 sans parvenir à l'exécuter (certains `not`, une condition sur un attribut dictionnaire) répond
-`unavailable` avec un `hint` : il faut l'écrire autrement, la renvoyer échoue encore. Mieux vaut
+`unavailable` avec un `hint` : il faut l'écrire autrement, la renvoyer échoue encore. Dans un motif `like`, seuls `*` et `?` sont des
+jokers : Atlas lit un point comme n'importe quel caractère, si bien que `finance.*` trouverait aussi
+`finance2` et `finance_old`, et le serveur envoie `finance[.]*` à sa place. Mieux vaut
 demander les colonnes d'une table par leur nom qualifié, comme ci-dessus : sur certains Atlas,
 `table.name` ne trouve aucune colonne d'une table Iceberg. Une clause `limit` ou
 `offset` hors des guillemets est refusée (`invalid_argument`) avant qu'Atlas ne soit
@@ -200,7 +201,7 @@ Atlas compte tout son catalogue, quel que soit l'appelant : les décomptes, et l
 et des classifications, comprennent ce que l'appelant ne peut pas ouvrir. Retirer l'outil
 (`MCP_EXCLUDE_TOOLS=get_catalog_overview`) là où c'est trop. Pour compter ce que contient une
 base, terminer une requête DSL par `select count()` :
-`hive_table where qualifiedName like "finance.*" select count()`.
+`hive_table where qualifiedName like "finance[.]*" select count()`.
 
 ## entity
 
@@ -231,7 +232,7 @@ Pour une `hive_db`, `tables` peut n'en être qu'une partie, ce que dit un `hint`
 Hive et Iceberg tiennent à la base par deux relations de ce nom, Atlas n'en lit qu'une.
 `list_catalog_tables`, ou `search_entities` avec `database`, les trouve toutes, par leurs noms
 qualifiés. Dans une requête DSL, `db.name` a le même trou : écrire
-`qualifiedName like "finance.*"`.
+`qualifiedName like "finance[.]*"`.
 
 ### get_entities
 

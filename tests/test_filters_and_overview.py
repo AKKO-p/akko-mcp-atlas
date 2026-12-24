@@ -1,5 +1,5 @@
-"""The filters of search_entities Atlas applies (owner, date of change) or that the server
-checks itself (label, what is missing), the overview of the catalogue, and the parameters of a
+"""The filters of search_entities Atlas applies (owner, label, date of change) or that the
+server checks itself (what is missing), the overview of the catalogue, and the parameters of a
 table an entity's answer keeps."""
 
 import json
@@ -46,7 +46,7 @@ def table(n, owner="etl", labels=(), **attributes):
         ),
         (
             {"label": "gold", "database": "S"},
-            TABLES + 'qualifiedName like "s.*" and __labels like "*|gold|*" and '
+            TABLES + 'qualifiedName like "s[.]*" and __labels like "*[|]gold[|]*" and '
             '__state = "ACTIVE" orderby name',
         ),
         ({"missing": "owner"}, TABLES + '__state = "ACTIVE" orderby name'),
@@ -93,14 +93,13 @@ def test_a_filter_atlas_is_never_asked(args):
 # What the server checks itself.
 
 
-def test_a_label_atlas_answers_loosely_is_checked():
-    """Atlas finds gold for gol: only the exact label is answered."""
-    found = [table(1, labels=["gold"]), table(2, labels=["golden"]), table(3)]
-    call, _ = tools_over(atlas({"Asset": found}, {guid(1): {"comment": "Orders"}}))
+def test_a_label_is_asked_whole():
+    """One request beside the comments, none to look for the others."""
+    fake = atlas({"Asset": [table(1, labels=["gold"], description="d")]})
+    call, _ = tools_over(fake)
     out = call("search_entities", label="gold")
-    assert [(e["name"], e["description"]) for e in out["entities"]] == [("t1", "Orders")]
-    assert out["count"] == 1 and "next_offset" not in out
-    assert call("search_entities", label="gol")["hint"].startswith("nothing matched")
+    assert [(e["name"], e["labels"]) for e in out["entities"]] == [("t1", ["gold"])]
+    assert len(fake.requests) == 1
 
 
 def test_what_has_no_owner():
