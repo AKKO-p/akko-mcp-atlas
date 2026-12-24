@@ -6,6 +6,35 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `search_entities` takes `database`: the tables of a Hive database (a Trino schema), Iceberg ones
+  included, or its columns, by one exact query.
+- `ATLAS_CATALOG_TABLE_TYPES` (chart: `atlas.catalogTableTypes`): the table types each Trino catalog
+  reads, so that `trino_names` no longer names an Iceberg table under a Hive catalog of the same
+  cluster, nor the reverse. Unset, nothing changes.
+
+### Changed
+
+- `description` falls back to the comment of a Hive or Iceberg table or column, in searches and in
+  entities. A search reads the missing comments together, 50 entities a request, so that an agent need not
+  open each table; `get_entity` no longer repeats that comment among `attributes`.
+- `search_dsl` shows the columns of a table asked by `qualifiedName`, which also finds those of an
+  Iceberg table.
+
+### Fixed
+
+- The columns of an Iceberg table were missing, without a word, from `describe_catalog_table`,
+  `get_entity` and `get_entity_by_name` when its type extends `hive_table`: such a type defines
+  `columns` twice, and Atlas read the inherited relationship. The server reads the type's own; a
+  table still without columns says in a `hint` that this is not a fact.
+- `sales.*` in a DSL `like` also found `sales2` and `sales_old`: Atlas reads a dot as any character.
+  The server now sends it as a dot, in the queries of an agent as in its own.
+- A qualified name given as `query` (`finance.payments@primary`) matched the whole catalogue or
+  nothing: the part from `@` is left out.
+- A DSL query Atlas fails to run answered that no address of `ATLAS_URL` answered, and was sent
+  to the next address: it now says that Atlas failed on the request, and how to write it.
+
 ### Security
 
 - The UBI 9 image is built on `ubi9/python-312-minimal:9.9-1798043925`, which brings the fixed

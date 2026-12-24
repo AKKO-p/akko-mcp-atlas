@@ -421,3 +421,32 @@ def test_settings_built_directly_have_safe_defaults():
         "",
         [],
     )
+
+
+CATALOGS = {**JWT, "ATLAS_CLUSTERS": '{"hive": "primary", "Lake": "primary"}'}
+
+
+def test_a_catalog_may_be_told_the_table_types_it_reads():
+    """Folded to lower case as ATLAS_CLUSTERS; unset or blank, every catalog reads them all."""
+    given = {**CATALOGS, "ATLAS_CATALOG_TABLE_TYPES": '{"LAKE": ["iceberg_table"]}'}
+    assert dict(read_settings(given).catalog_table_types) == {"lake": ("iceberg_table",)}
+    assert dict(read_settings(CATALOGS).catalog_table_types) == {}
+
+
+@pytest.mark.parametrize(
+    ("value", "says"),
+    [
+        ("{", "is not JSON"),
+        ("[]", "must map Trino catalogs"),
+        ('{"other": ["hive_table"]}', "catalogs of ATLAS_CLUSTERS"),
+        ('{"lake": ["hive_table"], "LAKE": ["hive_table"]}', "each once"),
+        ('{"lake": "hive_table"}', "a list of types"),
+        ('{"lake": []}', "a list of types"),
+        ('{"lake": ["kafka_topic"]}', "a list of types"),
+        ('{"lake": [1]}', "a list of types"),
+    ],
+)
+def test_the_table_types_of_the_catalogs_are_checked(value, says):
+    """An unknown catalog or type refuses to start: it would hide trino_names in silence."""
+    with pytest.raises(ValueError, match=says):
+        read_settings({**CATALOGS, "ATLAS_CATALOG_TABLE_TYPES": value})

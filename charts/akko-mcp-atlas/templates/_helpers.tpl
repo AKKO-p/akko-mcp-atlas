@@ -182,7 +182,7 @@ overrides the chart's value, out of reach of the render-time checks, and NOTES w
   "ATLAS_KNOX_TOKEN" "existingSecret" "ATLAS_KNOX_TOKEN_FILE" "existingSecret"
   "ATLAS_PRINCIPAL" "atlas.kerberos.principal" "ATLAS_KEYTAB" "atlas.kerberos.keytabSecret" "ATLAS_SPN" "atlas.kerberos.spn"
   "KRB5_CONFIG" "atlas.kerberos.krb5ConfigMap"
-  "ATLAS_CLUSTERS" "atlas.clusters" "ATLAS_TABLE_TYPES" "atlas.tableTypes" "ATLAS_CA_BUNDLE" "ca"
+  "ATLAS_CLUSTERS" "atlas.clusters" "ATLAS_TABLE_TYPES" "atlas.tableTypes" "ATLAS_CATALOG_TABLE_TYPES" "atlas.catalogTableTypes" "ATLAS_CA_BUNDLE" "ca"
   "ATLAS_PROXY" "atlas.proxy" "ATLAS_TIMEOUT_SECONDS" "atlas.timeoutSeconds"
   "ATLAS_CONNECT_TIMEOUT_SECONDS" "atlas.connectTimeoutSeconds" "ATLAS_MAX_CONCURRENT_REQUESTS" "atlas.maxConcurrentRequests"
   "ATLAS_MAX_RESPONSE_BYTES" "atlas.maxResponseBytes"

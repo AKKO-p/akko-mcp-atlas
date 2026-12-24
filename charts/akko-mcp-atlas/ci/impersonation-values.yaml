@@ -17,6 +17,9 @@ atlas:
     lakehouse: primary
     sales: primary
   tableTypes: [hive_table, iceberg_table]
+  catalogTableTypes:
+    lakehouse: [iceberg_table]
+    sales: [hive_table]
 auth:
   jwksUrl: https://idp.example.internal/realms/data/protocol/openid-connect/certs
   issuer: https://idp.example.internal/realms/data

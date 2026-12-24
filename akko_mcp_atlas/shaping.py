@@ -48,6 +48,16 @@ def _items(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+def _description(attributes: Mapping[str, Any]) -> Any:
+    """What describes an entity: what a user wrote in Atlas, else its description, else the
+    comment its engine gave it (a Hive or Iceberg table's or column's)."""
+    return (
+        attributes.get("userDescription")
+        or attributes.get("description")
+        or attributes.get("comment")
+    )
+
+
 def _is_reference(value: Any) -> bool:
     """Whether ``value`` is an Atlas object reference (AtlasObjectId, AtlasRelatedObjectId)."""
     return (
@@ -171,7 +181,7 @@ class Shaper:
                 "qualified_name": qualified,
                 "status": self.name(header.get("status")),
                 "description": self.text(
-                    attributes.get("userDescription") or attributes.get("description"),
+                    _description(attributes),
                     "description",
                     cut,
                     SUMMARY_CHARS,
@@ -265,7 +275,7 @@ class Shaper:
                 "qualified_name": qualified,
                 "status": self.name(entity.get("status")),
                 "description": self.text(
-                    attributes.get("userDescription") or attributes.get("description"),
+                    _description(attributes),
                     "description",
                     cut,
                 ),
@@ -291,6 +301,8 @@ class Shaper:
                     continue
                 if name in _SKIPPED_RELATIONS:
                     continue
+                if name == "comment" and value == _description(attributes):
+                    continue  # answered as the description
                 refs = [v for v in _items(value) if _is_reference(v)]
                 if _is_reference(value):
                     relations[name] = self.reference(value)
@@ -386,9 +398,7 @@ class Shaper:
                 "name": self.name(attributes.get("name")) or self.name(ref.get("displayText")),
                 "type": self.name(attributes.get("type") or attributes.get("data_type")),
                 "description": self.text(
-                    attributes.get("userDescription")
-                    or attributes.get("description")
-                    or attributes.get("comment"),
+                    _description(attributes),
                     "description",
                     cut,
                 ),

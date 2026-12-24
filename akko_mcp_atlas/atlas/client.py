@@ -25,7 +25,8 @@ What an answer means:
 - a 404 with an Atlas error code (``ATLAS-404-…``): ``AtlasNotFound``; a 400 with one
   (``ATLAS-400-…``): ``AtlasBadRequest``. A 404 or a 400 without one (a page, a wrong path
   behind Knox) is ``AtlasUnavailable``;
-- a 500 with an Atlas error code (``ATLAS-500-…``): Atlas itself failed on this request (a
+- a 500 with an Atlas error code (``ATLAS-500-…``), or with the text Atlas answers when it
+  has no code for its failure (``AtlasFailed``): Atlas itself failed on this request (a
   query its graph could not run, say), and another address would run it again at the same cost:
   ``AtlasUnavailable`` with the code, and no other address is tried;
 - a refused connection, a connection that does not open within
@@ -77,6 +78,7 @@ from .account import HELD, AccountGuard, proves_account
 from .errors import (
     AtlasAnswerTooLarge,
     AtlasBadRequest,
+    AtlasFailed,
     AtlasNotFound,
     AtlasRefused,
     AtlasUnavailable,
@@ -99,6 +101,9 @@ _READ_BODY = frozenset({200, 400, 403, 404, 500})
 # Atlas's code of a request it failed itself (ATLAS-500-00-001...): another address would run it
 # again, at the same cost, to the same end.
 _FAILED = "ATLAS-500-"
+# How Atlas starts the body, sent as JSON, of a 500 it has no code for: a DSL query it parsed
+# and could not run, for one.
+_FAILED_TEXT = b"There was an error processing your request"
 ACCEPT_ENCODING = "gzip, deflate"
 # The most bytes decoded in one step of a compressed body.
 _STEP = 65_536
@@ -440,7 +445,11 @@ class AtlasClient:
             if response.status_code >= 500:
                 code = _error_code(response, body) if response.status_code == 500 else ""
                 if code.startswith(_FAILED):
-                    raise self._unavailable(f"atlas failed on the request ({code})", code)
+                    raise self._unavailable(
+                        f"atlas failed on the request ({code})", code, AtlasFailed
+                    )
+                if response.status_code == 500 and body.startswith(_FAILED_TEXT):
+                    raise self._unavailable("atlas failed on the request", kind=AtlasFailed)
                 raise _Outage
             if response.is_success:  # a refusal proves no more than an address that answers
                 self.answered_at = time.monotonic()
@@ -595,7 +604,9 @@ class AtlasClient:
             return call.timed_out()
         return self._unavailable("atlas did not answer in time")
 
-    def _unavailable(self, why: str, code: str = "") -> AtlasUnavailable:
+    def _unavailable(
+        self, why: str, code: str = "", kind: type[AtlasUnavailable] = AtlasUnavailable
+    ) -> AtlasUnavailable:
         """``AtlasUnavailable``, said in the log once every ``UNREACHABLE_LOG_SECONDS``, with
         the failures not said since."""
         now = time.monotonic()
@@ -607,7 +618,7 @@ class AtlasClient:
             self._warned_at, self._unheard = now, 0
         else:
             self._unheard += 1
-        return AtlasUnavailable(why, code)
+        return kind(why, code)
 
     def close(self) -> None:
         """At the end of the process, out of its event loop: end the threads of Kerberos

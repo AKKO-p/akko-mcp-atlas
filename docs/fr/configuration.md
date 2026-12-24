@@ -38,6 +38,7 @@ lui-même : la porte d'entrée, les outils et leurs bornes, l'audit et le proces
 | `ATLAS_MAX_RESPONSE_BYTES` | le plus long corps d'une réponse d'Atlas, une fois décompressé, de 1048576 à 67108864. Lu en flux et arrêté au-delà de la borne : l'appel répond `too_large`. Chaque requête en cours peut en tenir autant, environ 6 fois une fois analysée en JSON | `4194304` |
 | `ATLAS_CLUSTERS` | objet JSON qui associe chaque catalogue Trino à son cluster Atlas, comme `{"hive": "primary", "iceberg": "primary"}`. Les catalogues sont mis en minuscules ; un catalogue nommé deux fois une fois mis en minuscules est une erreur de démarrage. Utilisé par `describe_catalog_table` et pour `trino_names` (voir [Les outils](tools.md#describe_catalog_table)) | aucun : aucun nom Trino n'est résolu |
 | `ATLAS_TABLE_TYPES` | les types d'entité d'une table, séparés par des virgules, dans l'ordre où `describe_catalog_table` les essaie | `hive_table,iceberg_table` |
+| `ATLAS_CATALOG_TABLE_TYPES` | objet JSON qui donne à des catalogues Trino les types d'`ATLAS_TABLE_TYPES` qu'ont leurs tables, comme `{"hive": ["hive_table"], "iceberg": ["iceberg_table"]}`. À définir quand plusieurs catalogues lisent un même cluster : `trino_names` nomme alors chaque table sous les catalogues qui peuvent la lire. Un catalogue hors d'`ATLAS_CLUSTERS`, ou un type hors d'`ATLAS_TABLE_TYPES`, est une erreur de démarrage | tous les types pour chaque catalogue |
 
 Les règles de chaque mode d'identité, vérifiées au démarrage :
 

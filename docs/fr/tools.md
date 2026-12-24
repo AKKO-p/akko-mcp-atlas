@@ -9,8 +9,8 @@ n'envoie que des `GET`, quels que soient les arguments.
 
 | Groupe | Outil | Ce qu'il lit | Point d'Atlas (`/api/atlas` + ) |
 |---|---|---|---|
-| `search` | `search_entities` | une recherche basique : texte, type, classification, terme de glossaire, par pages | `/v2/search/basic` |
-| `search` | `search_dsl` | une requête dans le DSL d'Atlas, par pages | `/v2/search/dsl` |
+| `search` | `search_entities` | une recherche basique : texte, type, classification, terme de glossaire, base, par pages | `/v2/search/basic`, ou `/v2/search/dsl` avec `database` ; `/v2/entity/bulk` pour les commentaires |
+| `search` | `search_dsl` | une requête dans le DSL d'Atlas, par pages | `/v2/search/dsl`, `/v2/entity/bulk` pour les commentaires |
 | `entity` | `get_entity` | une entité par son GUID | `/v2/entity/guid/{guid}` |
 | `entity` | `get_entity_by_name` | une entité par son type et son nom qualifié | `/v2/entity/uniqueAttribute/type/{type}` |
 | `entity` | `describe_catalog_table` | une table par son nom Trino, avec ses colonnes | `/v2/entity/uniqueAttribute/type/{type}` |
@@ -27,6 +27,11 @@ n'envoie que des `GET`, quels que soient les arguments.
 
 Ce que tous les outils ont en commun :
 
+- **Peu de requêtes.** Un outil envoie une requête à Atlas, ou quelques-unes quelle que soit la
+  longueur de sa réponse : une recherche en ajoute une par lot de 50 tables ou colonnes sans
+  description, pour lire leur commentaire, et une table dont Atlas a omis les colonnes ajoute les
+  lectures qui les trouvent ([describe_catalog_table](#describe_catalog_table)). L'audit les
+  compte (`atlas_requests`).
 - **Annotations.** `readOnlyHint` vrai, `destructiveHint` faux, `idempotentHint` vrai et
   `openWorldHint` faux : un hôte peut se passer de sa confirmation.
 - **Schémas simples.** Les arguments sont des chaînes, des entiers, des booléens et des
@@ -96,15 +101,25 @@ peut utiliser.
 | `limit` | entier | `0` | entités de la page, jusqu'à `MCP_SEARCH_MAX_LIMIT` ; `0` vaut `MCP_SEARCH_LIMIT` |
 | `offset` | entier | `0` | où commence la page, jusqu'à `MCP_SEARCH_MAX_OFFSET` |
 | `include_deleted` | booléen | `false` | renvoyer aussi les entités supprimées |
+| `database` | chaîne | `""` | une base Hive (un schéma Trino) : garder ses tables, Iceberg comprises, ou ses colonnes avec `type_name` `hive_column` |
 
-Il faut au moins l'un de `query`, `type_name`, `classification` et `term`.
+Il faut au moins l'un de `query`, `type_name`, `classification`, `term` et `database`.
+
+`database` seul liste les tables d'une base, triées par nom. Il est exact : un texte libre comme
+`sales` trouve les mots des noms et des descriptions, pas les tables de la base `sales`. Avec
+`database`, `query` ne porte que sur les noms, et `term` est refusé.
+
+Dans `query`, ce qui suit le `@` d'un nom qualifié (`finance.payments@primary`) est laissé de côté :
+l'index d'Atlas coupe le texte à cet endroit, et trouverait tout le catalogue ou rien.
 
 ```json
 {"name": "search_entities", "arguments": {"query": "payments", "type_name": "hive_table", "limit": 10}}
+{"name": "search_entities", "arguments": {"database": "finance", "limit": 100}}
 ```
 
 La réponse liste `entities`, chacune avec `guid`, `type`, `name`, `qualified_name`, `status`,
-`description` (ses 300 premiers caractères : `get_entity` la répond entière), `owner`,
+`description` (ses 300 premiers caractères : `get_entity` la répond entière ; le commentaire
+d'une table ou d'une colonne Hive ou Iceberg qui n'a pas de description), `owner`,
 `classifications`, `terms`, `labels` et, pour une table qu'`ATLAS_CLUSTERS` associe,
 `trino_names` ; puis `count`, les entités servies, `next_offset` où commence la page suivante
 quand il peut y en avoir d'autres (une page pleine, une page coupée pour tenir, ou une page
@@ -121,14 +136,20 @@ ajoute un `hint` sur la façon d'élargir la recherche.
 | `offset` | entier | `0` | comme pour `search_entities` |
 
 ```json
-{"name": "search_dsl", "arguments": {"query": "hive_column where table.name = \"payments\" select name, type"}}
+{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance[.]payments[.]*\" select name, type"}}
 ```
 
 La réponse a la forme de celle de `search_entities` ; un `select` répond aussi `columns` et
 `rows`, et `count` et `next_offset` suivent alors ses lignes. Chaque cellule est une valeur comme
 `get_entity` répond un attribut : un texte nettoyé et coupé (nommé dans `cut` comme
 `rows.<colonne>`), un dictionnaire écarté en `null`. Une requête qu'Atlas ne sait pas analyser répond `invalid_argument`, avec le conseil de
-vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une clause `limit` ou
+vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une requête qu'Atlas analyse
+sans parvenir à l'exécuter (certains `not`, une condition sur un attribut dictionnaire) répond
+`unavailable` avec un `hint` : il faut l'écrire autrement, la renvoyer échoue encore. Dans un motif `like`, seuls `*` et `?` sont des
+jokers : Atlas lit un point comme n'importe quel caractère, si bien que `finance.*` trouverait aussi
+`finance2` et `finance_old`, et le serveur envoie `finance[.]*` à sa place. Mieux vaut
+demander les colonnes d'une table par leur nom qualifié, comme ci-dessus : sur certains Atlas,
+`table.name` ne trouve aucune colonne d'une table Iceberg. Une clause `limit` ou
 `offset` hors des guillemets est refusée (`invalid_argument`) avant qu'Atlas ne soit
 interrogé : la page est donnée par les arguments, pour que `next_offset` reste juste. Le DSL ne
 fait que lire :
@@ -191,7 +212,10 @@ catalogue qui n'est pas associé répond `invalid_argument`, en conseillant `get
 La réponse est celle de `get_entity`, plus `columns`, dans leur ordre, les clés de partition en
 dernier, `MCP_MAX_RELATIONS` à la fois : au-delà, ou au-delà de ce que tient
 `MCP_MAX_RESULT_BYTES`, `next_column_offset` dit où commence la page de colonnes suivante, et
-`columns_cut` compte celles qui restent après cette page. Le type qui contenait la dernière table
+`columns_cut` compte celles qui restent après cette page. Quand un type définit `columns` par deux
+relations, comme un `iceberg_table` qui étend `hive_table`, Atlas peut lire la mauvaise et ne
+répondre aucune colonne : le serveur lit alors la relation propre au type. Une table qui reste sans
+colonne le dit dans un `hint`, jamais comme un fait. Le type qui contenait la dernière table
 d'un catalogue est essayé en premier pour la suivante :
 
 ```json
@@ -205,7 +229,8 @@ d'un catalogue est essayé en premier pour la suivante :
 ```
 
 `trino_names` liste les noms Trino d'une entité de table : `schéma.table@cluster` sous chaque
-catalogue qu'`ATLAS_CLUSTERS` associe à ce cluster. Il figure sur chaque entité de table de
+catalogue qu'`ATLAS_CLUSTERS` associe à ce cluster, et qui lit les tables de ce type quand
+`ATLAS_CATALOG_TABLE_TYPES` le dit. Il figure sur chaque entité de table de
 chaque réponse (recherches et lignage compris), pour qu'un agent passe d'Atlas à une requête sur
 akko-mcp-trino sans deviner. Une colonne qui n'est pas `ACTIVE` est omise.
 
@@ -403,7 +428,7 @@ pile d'appels. Le `kind` dit ce qu'un agent peut faire :
 | `permission` | Atlas, Knox ou le fournisseur d'identité a refusé l'appelant, ou aucun appelant vérifié en `jwt` ou `impersonation` | ne pas réessayer ; demander l'accès |
 | `too_large` | Atlas a répondu plus d'`ATLAS_MAX_RESPONSE_BYTES` pour une requête, ou la réponse ne tient pas dans `MCP_MAX_RESULT_BYTES` même réduite | restreindre la demande |
 | `time_budget` | l'appel a épuisé `MCP_CALL_TIMEOUT_SECONDS` | restreindre, ou réessayer |
-| `unavailable` | aucune adresse d'`ATLAS_URL` n'a répondu, un 5xx, une page qui n'est pas du JSON | réessayer plus tard |
+| `unavailable` | aucune adresse d'`ATLAS_URL` n'a répondu, un 5xx, une page qui n'est pas du JSON | réessayer plus tard, sauf si un `hint` dit autre chose |
 | `busy` | le serveur, ou cet appelant, exécute déjà autant d'appels qu'il le peut (avec `hint` et `retry_after_seconds`, 2 s fixes) | attendre ce délai, avec un aléa, plus longtemps au deuxième refus |
 | `rate_limited` | l'appelant ou son application a dépassé son débit (avec `hint` et `retry_after_seconds`) | attendre ce délai |
 | `audit_unavailable` | `MCP_AUDIT_REQUIRED=true` et l'audit ne peut pas être écrit | réessayer plus tard |

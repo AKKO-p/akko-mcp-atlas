@@ -211,7 +211,7 @@ def test_search_sends_its_arguments_as_query_parameters_and_answers_headers():
         "count": 1,
         "approximate_count": 1,
     }
-    request = fake.last()
+    request = fake.requests[0]
     assert request.method == "GET" and request.url.path == "/api/atlas/v2/search/basic"
     params = dict(request.url.params)
     assert params == {
@@ -261,7 +261,7 @@ def test_a_full_page_says_where_the_next_one_starts():
     mcp, audit, fake, _ = atlas_tools()
     out = run(mcp, "search_entities", query="orders", limit=1, offset=4)
     assert out["count"] == 1 and out["next_offset"] == 5
-    assert dict(fake.last().url.params)["offset"] == "4"
+    assert dict(fake.requests[0].url.params)["offset"] == "4"
     event = audit.events[-1]
     assert event.truncated and event.truncated_reason == "limit"
 
@@ -343,7 +343,7 @@ def test_a_dsl_query_is_sent_as_a_parameter_and_audited_by_its_digest():
     query = 'hive_table where name = "orders"'
     out = run(mcp, "search_dsl", query=query, limit=10, offset=20)
     assert out["count"] == 1 and out["entities"][0]["guid"] == TABLE_GUID
-    request = fake.last()
+    request = fake.requests[0]
     assert request.url.path == "/api/atlas/v2/search/dsl"
     assert dict(request.url.params) == {"query": query, "limit": "10", "offset": "20"}
     assert audit.events[-1].query_sha256 == sha(query)

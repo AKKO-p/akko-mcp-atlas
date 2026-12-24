@@ -48,6 +48,7 @@ FIFTEEN_TOOLS = {
     "get_server_info",
 }
 DB_QN, TABLE_QN = "it_sales@primary", "it_sales.orders@primary"
+ICE_QN, ICE_TEXT = "it_sales.events@primary", "Events of the integration run"
 TABLE_TEXT = "Purchase orders of the integration run"
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -83,6 +84,61 @@ def audiences(jwt: str) -> set[str]:
     return {aud} if isinstance(aud, str) else set(aud)
 
 
+def seed_iceberg(entities: list) -> None:
+    """Add to ``entities`` an Iceberg table of two columns, of types that extend Hive's as some
+    distributions of Atlas define them: ``columns`` comes from two relationships."""
+    ends = {"cardinality": "SET", "isContainer": True, "isLegacyAttribute": True}
+    model = {
+        "entityDefs": [
+            {"name": f"iceberg_{kind}", "superTypes": [f"hive_{kind}"], "typeVersion": "1.0"}
+            for kind in ("table", "column")
+        ],
+        "relationshipDefs": [
+            {
+                "name": "iceberg_table_columns",
+                "typeVersion": "1.0",
+                "relationshipCategory": "COMPOSITION",
+                "relationshipLabel": "__iceberg_table.columns",
+                "propagateTags": "NONE",
+                "endDef1": {"type": "iceberg_table", "name": "columns", **ends},
+                "endDef2": {
+                    "type": "iceberg_column",
+                    "name": "table",
+                    "cardinality": "SINGLE",
+                    "isContainer": False,
+                    "isLegacyAttribute": True,
+                },
+            }
+        ],
+    }
+    r = httpx.post(f"{ATLAS}/v2/types/typedefs", json=model, auth=ATLAS_ADMIN, timeout=60)
+    check("seed: Atlas creates the Iceberg types", r.status_code == 200, r.text)
+    table = {"typeName": "iceberg_table", "guid": "-10"}
+    database = {"typeName": "hive_db", "guid": "-1", "relationshipType": "hive_table_db"}
+    entities.append(
+        {
+            **table,
+            "attributes": {"qualifiedName": ICE_QN, "name": "events", "comment": ICE_TEXT},
+            "relationshipAttributes": {"db": database},
+        }
+    )
+    for position, name in enumerate(("id", "at")):
+        entities.append(
+            {
+                "typeName": "iceberg_column",
+                "attributes": {
+                    "qualifiedName": f"it_sales.events.{name}@primary",
+                    "name": name,
+                    "type": "string",
+                    "position": position,
+                },
+                "relationshipAttributes": {
+                    "table": {**table, "relationshipType": "iceberg_table_columns"}
+                },
+            }
+        )
+
+
 def seed() -> None:
     """A hive_db and a hive_table in Atlas, then wait until the search index serves the table."""
     entities = {
@@ -109,6 +165,7 @@ def seed() -> None:
             },
         ]
     }
+    seed_iceberg(entities["entities"])
     r = httpx.post(f"{ATLAS}/v2/entity/bulk", json=entities, auth=ATLAS_ADMIN, timeout=60)
     check("seed: Atlas creates the database and the table", r.status_code == 200, r.text)
     for _ in range(60):
@@ -190,6 +247,8 @@ async def service_session(init, s, call) -> dict:
             "get_entity_by_name", type_name="hive_table", qualified_name=TABLE_QN
         ),
         "described": await call("describe_catalog_table", table="lake.it_sales.orders"),
+        "iceberg": await call("describe_catalog_table", table="lake.it_sales.events"),
+        "database": await call("search_entities", database="it_sales"),
         "unmapped": await call("describe_catalog_table", table="other.it_sales.orders"),
         "dsl": await call("search_dsl", query='hive_table where name = "orders"'),
         "empty": await call("search_entities"),
@@ -256,6 +315,17 @@ def check_service() -> None:
         "describe_catalog_table: the Trino name resolves through ATLAS_CLUSTERS",
         "error" not in got["described"] and TABLE_TEXT in json.dumps(got["described"]),
         got["described"],
+    )
+    check(
+        "describe_catalog_table: an Iceberg table with its columns, in their position",
+        [c.get("name") for c in got["iceberg"].get("columns", [])] == ["id", "at"],
+        got["iceberg"],
+    )
+    check(
+        "search_entities: the tables of a database, with their comment",
+        [(e.get("name"), e.get("description")) for e in got["database"].get("entities", [])]
+        == [("events", ICE_TEXT), ("orders", TABLE_TEXT)],
+        got["database"],
     )
     check(
         "describe_catalog_table: a catalog mapped to no cluster is refused, naming the setting",

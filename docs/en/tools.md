@@ -9,8 +9,8 @@ Atlas client sends nothing but `GET`, whatever the arguments.
 
 | Group | Tool | What it reads | Atlas endpoint (`/api/atlas` + ) |
 |---|---|---|---|
-| `search` | `search_entities` | a basic search: text, type, classification, glossary term, by pages | `/v2/search/basic` |
-| `search` | `search_dsl` | a query in Atlas's DSL, by pages | `/v2/search/dsl` |
+| `search` | `search_entities` | a basic search: text, type, classification, glossary term, database, by pages | `/v2/search/basic`, or `/v2/search/dsl` with `database`; `/v2/entity/bulk` for the comments |
+| `search` | `search_dsl` | a query in Atlas's DSL, by pages | `/v2/search/dsl`, `/v2/entity/bulk` for the comments |
 | `entity` | `get_entity` | one entity by its GUID | `/v2/entity/guid/{guid}` |
 | `entity` | `get_entity_by_name` | one entity by type and qualified name | `/v2/entity/uniqueAttribute/type/{type}` |
 | `entity` | `describe_catalog_table` | a table by its Trino name, with its columns | `/v2/entity/uniqueAttribute/type/{type}` |
@@ -27,6 +27,10 @@ Atlas client sends nothing but `GET`, whatever the arguments.
 
 What every tool has in common:
 
+- **Few requests.** A tool sends one request to Atlas, or a few whatever the length of its answer:
+  a search adds one for each 50 tables or columns that have no description, to read their
+  comment, and a table whose columns Atlas left out adds the reads that find them
+  ([describe_catalog_table](#describe_catalog_table)). The audit counts them (`atlas_requests`).
 - **Annotations.** `readOnlyHint` true, `destructiveHint` false, `idempotentHint` true and
   `openWorldHint` false: a host may skip its confirmation.
 - **Simple schemas.** Arguments are strings, integers, booleans and enumerations, with defaults;
@@ -90,15 +94,25 @@ use.
 | `limit` | integer | `0` | entities in the page, up to `MCP_SEARCH_MAX_LIMIT`; `0` is `MCP_SEARCH_LIMIT` |
 | `offset` | integer | `0` | where the page starts, up to `MCP_SEARCH_MAX_OFFSET` |
 | `include_deleted` | boolean | `false` | also return deleted entities |
+| `database` | string | `""` | a Hive database (a Trino schema): keep its tables, Iceberg ones included, or its columns with `type_name` `hive_column` |
 
-At least one of `query`, `type_name`, `classification` and `term` is required.
+At least one of `query`, `type_name`, `classification`, `term` and `database` is required.
+
+`database` alone lists the tables of a database, sorted by name. It is exact: a free text such as
+`sales` finds the words of names and descriptions, not the tables of the database `sales`. With
+`database`, `query` matches names only, and `term` is refused.
+
+In `query`, what follows the `@` of a qualified name (`finance.payments@primary`) is left out:
+Atlas's index splits a text there, and would match the whole catalogue or nothing.
 
 ```json
 {"name": "search_entities", "arguments": {"query": "payments", "type_name": "hive_table", "limit": 10}}
+{"name": "search_entities", "arguments": {"database": "finance", "limit": 100}}
 ```
 
 The answer lists `entities`, each with `guid`, `type`, `name`, `qualified_name`, `status`,
-`description` (its first 300 characters: `get_entity` answers it whole), `owner`,
+`description` (its first 300 characters: `get_entity` answers it whole; the comment of a Hive
+or Iceberg table or column that has no description), `owner`,
 `classifications`, `terms`, `labels` and, for a table that `ATLAS_CLUSTERS` maps,
 `trino_names`; then `count`, the entities served, `next_offset` where the next page starts when
 there may be more (a full page, a page cut to fit, or a short page while Atlas's estimate counts
@@ -114,14 +128,19 @@ that matched nothing adds a `hint` on how to widen the search.
 | `offset` | integer | `0` | as for `search_entities` |
 
 ```json
-{"name": "search_dsl", "arguments": {"query": "hive_column where table.name = \"payments\" select name, type"}}
+{"name": "search_dsl", "arguments": {"query": "hive_column where qualifiedName like \"finance[.]payments[.]*\" select name, type"}}
 ```
 
 The answer has the shape of `search_entities`; a `select` also answers `columns` and `rows`, and
 then `count` and `next_offset` follow its rows. Each cell is a value as `get_entity` answers an
 attribute: a text cleaned and cut (named in `cut` as `rows.<column>`), a mapping left out as `null`. A
 query Atlas cannot parse answers `invalid_argument`, with advice to check the type and attribute
-names (`list_types`, `get_type`). A `limit` or `offset` clause outside quotes is refused
+names (`list_types`, `get_type`). A query Atlas parses and fails to run (some uses of `not`, a
+condition on a map attribute) answers `unavailable` with a `hint`: write it otherwise, sending it
+again fails again. In a `like` pattern, only `*` and `?` are
+wildcards: Atlas reads a dot as any character, so that `finance.*` would also find `finance2` and
+`finance_old`, and the server sends `finance[.]*` in its place. The columns of a table are best asked by their qualified name, as above:
+`table.name` finds no column of an Iceberg table on some Atlas. A `limit` or `offset` clause outside quotes is refused
 (`invalid_argument`) before Atlas is asked: the page is given by the arguments, so that
 `next_offset` stays true. The DSL reads only: Atlas has no DSL statement that writes.
 
@@ -182,7 +201,10 @@ catalog that is not mapped answers `invalid_argument`, advising `get_entity_by_n
 The answer is that of `get_entity`, plus `columns`, in their position, partition keys last,
 `MCP_MAX_RELATIONS` at a time: past them, or past what `MCP_MAX_RESULT_BYTES` holds,
 `next_column_offset` says where the next page of columns starts, and `columns_cut` counts those
-left after this page. The type that held a catalog's table last is tried first for the next.
+left after this page. When a type defines `columns` by two relationships, as an `iceberg_table`
+that extends `hive_table` does, Atlas may read the wrong one and answer no column: the server then
+reads the type's own relationship. A table still without columns says so in a `hint`, never as a
+fact. The type that held a catalog's table last is tried first for the next.
 
 ```json
 {"guid": "3f6c...", "type": "hive_table", "name": "payments", "qualified_name": "finance.payments@primary",
@@ -195,7 +217,8 @@ left after this page. The type that held a catalog's table last is tried first f
 ```
 
 `trino_names` lists the Trino names of a table entity: `schema.table@cluster` under each catalog
-that `ATLAS_CLUSTERS` maps to that cluster. It appears on every table entity of every answer
+that `ATLAS_CLUSTERS` maps to that cluster, and that reads tables of that type when
+`ATLAS_CATALOG_TABLE_TYPES` says so. It appears on every table entity of every answer
 (searches and lineage included), so that an agent can go from Atlas to a query on akko-mcp-trino
 without guessing. A column that is not `ACTIVE` is left out.
 
@@ -389,7 +412,7 @@ The `kind` says what an agent can do:
 | `permission` | Atlas, Knox or the identity provider refused the caller, or no verified caller in `jwt` or `impersonation` | do not retry; ask for access |
 | `too_large` | Atlas answered more than `ATLAS_MAX_RESPONSE_BYTES` for one request, or the answer does not fit `MCP_MAX_RESULT_BYTES` even cut down | narrow the request |
 | `time_budget` | the call ran out of `MCP_CALL_TIMEOUT_SECONDS` | narrow, or try again |
-| `unavailable` | no address of `ATLAS_URL` answered, a 5xx, a page that is not JSON, the identity provider out of reach for the token exchange | try again later |
+| `unavailable` | no address of `ATLAS_URL` answered, a 5xx, a page that is not JSON, the identity provider out of reach for the token exchange | try again later, unless a `hint` says otherwise |
 | `busy` | the server, or this caller, already runs as many calls as it may (with `hint` and `retry_after_seconds`, a fixed 2 s) | wait that long, with jitter, longer on a second refusal |
 | `rate_limited` | the caller or its application passed its rate (with `hint` and `retry_after_seconds`) | wait that long |
 | `audit_unavailable` | `MCP_AUDIT_REQUIRED=true` and the audit cannot be written | try again later |
