@@ -33,7 +33,7 @@ Source, documentation and issues: **[github.com/AKKO-p/akko-mcp-atlas](https://g
 
 | Tag | Meaning |
 |---|---|
-| `X.Y.Z` (e.g. `0.1.0`) | one release |
+| `X.Y.Z` (e.g. `0.2.0`) | one release |
 | `X.Y` (e.g. `0.1`) | the latest release of that minor line |
 | `latest` | the latest release |
 | `X.Y.Z-ubi9`, `X.Y-ubi9`, `ubi9` | the same, on Red Hat Universal Base Image 9 |
