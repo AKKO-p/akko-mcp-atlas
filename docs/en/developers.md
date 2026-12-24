@@ -43,7 +43,7 @@ flowchart TB
 | `auth`, `identity` | JWT verification by JWKS, fail-closed; the verified caller and their token, in context variables |
 | `token_exchange`, `bounded_http` | RFC 8693 exchange, cached and shared, bounded in time and size |
 | `execution`, `cancellation` | the `CallGate`: rate limits, slots, budget, cancellation when the client leaves |
-| `tooling`, `tools`, `shaping`, `text` | the registrar and its annotations, the eighteen tools, the shaping of Atlas's documents, the cleaning of text |
+| `tooling`, `tools`, `shaping`, `text` | the registrar and its annotations, the nineteen tools, the shaping of Atlas's documents, the cleaning of text |
 | `atlas.settings`, `atlas.client`, `atlas.identity`, `atlas.spnego`, `atlas.secrets`, `atlas.errors` | the connection: settings checked once, the GET-only client, the credentials of a call, SPNEGO, secrets from files, the failures |
 | `audit`, `lifecycle`, `log_writer`, `logs` | the audit line, `server_start` and `server_stop`, the writer thread, text or JSON logs |
 | `metrics`, `health`, `spans`, `otel` | Prometheus, `/health` and `/ready`, OpenTelemetry spans |

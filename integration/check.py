@@ -30,9 +30,10 @@ ATLAS_ADMIN = ("admin", "admin")
 # Both servers live in the Atlas container's network namespace (compose.yaml).
 SERVICE = "http://atlas:3000/mcp"
 JWT = "http://atlas:3100/mcp"
-EIGHTEEN_TOOLS = {
+DEFAULT_TOOLS = {
     "search_entities",
     "search_dsl",
+    "get_catalog_overview",
     "get_entity",
     "get_entities",
     "get_entity_by_name",
@@ -47,7 +48,6 @@ EIGHTEEN_TOOLS = {
     "get_term",
     "list_types",
     "get_type",
-    "get_relationship",
     "get_server_info",
 }
 DB_QN, TABLE_QN = "it_sales@primary", "it_sales.orders@primary"
@@ -185,7 +185,9 @@ def seed() -> None:
                     "name": "orders",
                     "owner": "integration",
                     "description": TABLE_TEXT,
+                    "parameters": {"numRows": "3", "a_job": "x"},
                 },
+                "labels": ["gold"],
                 "relationshipAttributes": {"db": {"typeName": "hive_db", "guid": "-1"}},
             },
         ]
@@ -274,6 +276,14 @@ async def service_session(init, s, call) -> dict:
         "described": await call("describe_catalog_table", table="lake.it_sales.orders"),
         "iceberg": await call("describe_catalog_table", table="lake.it_sales.events"),
         "database": await call("search_entities", database="it_sales"),
+        "owner": await call("search_entities", owner="integration"),
+        "label": await call("search_entities", label="gold"),
+        "loose_label": await call("search_entities", label="gol"),
+        "recent": await call("search_entities", modified_after="2020-01-01", database="it_sales"),
+        "future": await call("search_entities", modified_after="2100-01-01"),
+        "no_owner": await call("search_entities", missing="owner", database="it_sales"),
+        "no_text": await call("search_entities", missing="description", database="it_sales"),
+        "overview": await call("get_catalog_overview"),
         "base": await call("get_entity_by_name", type_name="hive_db", qualified_name=DB_QN),
         "listed": await call("list_catalog_tables", catalog="lake", schema="it_sales"),
         "several": await call(
@@ -297,7 +307,7 @@ def check_service() -> None:
     door(SERVICE)
     got = use(SERVICE, token("alice", "mcp-host"), service_session)
     tools = got["tools"]
-    check("service: the eighteen tools are listed", set(tools) == EIGHTEEN_TOOLS, sorted(tools))
+    check("service: the default tools are listed", set(tools) == DEFAULT_TOOLS, sorted(tools))
     check(
         "service: every tool is annotated read-only and not destructive",
         all(a and a.read_only_hint and not a.destructive_hint for a in tools.values()),
@@ -360,6 +370,37 @@ def check_service() -> None:
         [(e.get("name"), e.get("description")) for e in got["database"].get("entities", [])]
         == [("events", ICE_TEXT), ("orders", TABLE_TEXT)],
         got["database"],
+    )
+    names = {
+        key: sorted(e.get("name", "") for e in got[key].get("entities", ["error"]))
+        if "error" not in got[key]
+        else got[key]
+        for key in ("owner", "label", "loose_label", "recent", "future", "no_owner", "no_text")
+    }
+    check(
+        "search_entities: the owner, a label (exactly), the date of change, what is missing",
+        names
+        == {
+            "owner": ["orders"],
+            "label": ["orders"],
+            "loose_label": [],
+            "recent": ["events", "orders"],
+            "future": [],
+            "no_owner": ["events"],
+            "no_text": [],
+        },
+        names,
+    )
+    check(
+        "get_catalog_overview: how many tables of each type",
+        got["overview"].get("tables") == {"hive_table": 1, "iceberg_table": 1},
+        got["overview"],
+    )
+    check(
+        "get_entity: the known parameters of a table, the others counted",
+        got["by_guid"].get("parameters") == {"numRows": "3"}
+        and got["by_guid"].get("parameters_cut") == 1,
+        got["by_guid"],
     )
     check(
         "list_catalog_tables: the tables of a schema by their Trino names, with their comment",
@@ -455,9 +496,7 @@ def check_jwt() -> None:
         r.text,
     )
     got = use(JWT, alice, jwt_session)
-    check(
-        "jwt: the eighteen tools are listed", got["tools"] == EIGHTEEN_TOOLS, sorted(got["tools"])
-    )
+    check("jwt: the default tools are listed", got["tools"] == DEFAULT_TOOLS, sorted(got["tools"]))
     info = got["info"]
     # This Atlas has no Knox: it refuses the exchanged token, and the server says so. A refusal
     # by the identity provider would name it instead.

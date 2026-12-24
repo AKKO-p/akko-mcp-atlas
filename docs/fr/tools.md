@@ -4,13 +4,15 @@
 
 ## Vue d'ensemble
 
-Le serveur expose dix-huit outils, en sept groupes (`MCP_TOOLSETS`). Tous lisent : le client Atlas
+Le serveur a dix-neuf outils, en sept groupes (`MCP_TOOLSETS`), et les expose tous par défaut sauf
+`get_relationship`. Tous lisent : le client Atlas
 n'envoie que des `GET`, quels que soient les arguments.
 
 | Groupe | Outil | Ce qu'il lit | Point d'Atlas (`/api/atlas` + ) |
 |---|---|---|---|
-| `search` | `search_entities` | une recherche basique : texte, type, classification, terme de glossaire, base, par pages | `/v2/search/basic`, ou `/v2/search/dsl` avec `database` ; `/v2/entity/bulk` pour les commentaires |
+| `search` | `search_entities` | une recherche basique : texte, type, classification, terme de glossaire, base, propriétaire, label, date de modification, ce qui manque, par pages | `/v2/search/basic`, ou `/v2/search/dsl` avec l'un des cinq derniers ; `/v2/entity/bulk` pour les commentaires |
 | `search` | `search_dsl` | une requête dans le DSL d'Atlas, par pages | `/v2/search/dsl`, `/v2/entity/bulk` pour les commentaires |
+| `search` | `get_catalog_overview` | combien d'entités contient le catalogue, par type et par classification | `/admin/metrics` |
 | `entity` | `get_entity` | une entité par son GUID | `/v2/entity/guid/{guid}` |
 | `entity` | `get_entities` | plusieurs entités par leurs GUID | `/v2/entity/bulk` |
 | `entity` | `get_entity_by_name` | une entité par son type et son nom qualifié | `/v2/entity/uniqueAttribute/type/{type}` |
@@ -96,7 +98,7 @@ noms de celles qui l'intéressent répond leurs colonnes. Le serveur le dit à c
 transmettre à son modèle, ou non.
 
 Quand l'agent ne connaît aucun nom, `search_entities` en trouve un (`query`, `type_name`,
-`classification`) ; `list_types` et `get_type` lui disent quels types et attributs une requête DSL
+`classification`), et `get_catalog_overview` dit combien il y en a ; `list_types` et `get_type` lui disent quels types et attributs une requête DSL
 peut utiliser.
 
 ## search
@@ -113,13 +115,24 @@ peut utiliser.
 | `offset` | entier | `0` | où commence la page, jusqu'à `MCP_SEARCH_MAX_OFFSET` |
 | `include_deleted` | booléen | `false` | renvoyer aussi les entités supprimées |
 | `database` | chaîne | `""` | une base Hive (un schéma Trino) : garder ses tables, Iceberg comprises, ou ses colonnes avec `type_name` `hive_column` |
+| `owner` | chaîne | `""` | le nom exact d'un propriétaire, dans sa casse |
+| `label` | chaîne | `""` | le nom exact d'un label |
+| `modified_after` | chaîne | `""` | une date ou une heure en ISO 8601 (UTC sans décalage) : garder ce qui a été modifié dans Atlas depuis, le plus récent d'abord |
+| `missing` | `none`, `description`, `owner` | `none` | garder ce qui n'a ni description ni commentaire, ou pas de propriétaire ; des tables, sauf si `type_name` dit autre chose |
 
-Il faut au moins l'un de `query`, `type_name`, `classification`, `term` et `database`.
+Il faut au moins un filtre, et une entité répond à tous ceux donnés.
 
 `database` seul liste les tables d'une base, de tous les types d'`ATLAS_TABLE_TYPES`, triées par
 nom. Il est exact : un texte libre comme
 `sales` trouve les mots des noms et des descriptions, pas les tables de la base `sales`. Avec
-`database`, `query` ne porte que sur les noms, et `term` est refusé.
+`database`, `owner`, `label`, `modified_after` ou `missing`, `query` ne porte que sur les noms, et
+`term` est refusé.
+
+Atlas ne sait pas dire ce qui manque, et répond un label approximativement (`gold` pour `gol`) :
+avec `missing` ou `label`, le serveur lit les entités par pages, 500 par appel au plus, et vérifie
+chacune. La page peut alors être courte, ou vide, et avoir quand même un `next_offset`, qui compte
+les entités lues : la fin est une réponse qui n'en a pas. Une entité dont le commentaire n'a pas
+pu être lu est comptée dans `not_checked`, jamais donnée comme n'en ayant pas.
 
 Dans `query`, ce qui suit le `@` d'un nom qualifié (`finance.payments@primary`) est laissé de côté :
 l'index d'Atlas coupe le texte à cet endroit, et trouverait tout le catalogue ou rien.
@@ -127,6 +140,7 @@ l'index d'Atlas coupe le texte à cet endroit, et trouverait tout le catalogue o
 ```json
 {"name": "search_entities", "arguments": {"query": "payments", "type_name": "hive_table", "limit": 10}}
 {"name": "search_entities", "arguments": {"database": "finance", "limit": 100}}
+{"name": "search_entities", "arguments": {"database": "finance", "missing": "description"}}
 ```
 
 La réponse liste `entities`, chacune avec `guid`, `type`, `name`, `qualified_name`, `status`,
@@ -165,6 +179,29 @@ interrogé : la page est donnée par les arguments, pour que `next_offset` reste
 fait que lire :
 Atlas n'a aucune instruction DSL qui écrit.
 
+Une métadonnée métier se demande par `type where groupe.attribut = "valeur"`, avec un type auquel
+elle s'applique : `hive_table where governance.domain = "finance"`.
+
+### get_catalog_overview
+
+Aucun argument. Ce que contient le catalogue, en une requête : `entities` et `entities_deleted`,
+`tables` (combien de chaque type d'`ATLAS_TABLE_TYPES`), `types` (combien d'entités d'exactement
+chaque type, les plus nombreuses d'abord), `classifications` (combien d'entités portent chacune)
+et `as_of`, le moment où Atlas les a comptées. La réponse est gardée 5 minutes.
+
+```json
+{"as_of": "2026-01-31T08:00:00.000Z", "entities": 125, "entities_deleted": 0,
+ "tables": {"hive_table": 21, "iceberg_table": 16},
+ "types": {"hive_column": 40, "iceberg_column": 40, "hive_table": 21, "iceberg_table": 16, "hive_db": 8},
+ "classifications": {"PII": 4}}
+```
+
+Atlas compte tout son catalogue, quel que soit l'appelant : les décomptes, et les noms des types
+et des classifications, comprennent ce que l'appelant ne peut pas ouvrir. Retirer l'outil
+(`MCP_EXCLUDE_TOOLS=get_catalog_overview`) là où c'est trop. Pour compter ce que contient une
+base, terminer une requête DSL par `select count()` :
+`hive_table where qualifiedName like "finance.*" select count()`.
+
 ## entity
 
 ### get_entity
@@ -180,11 +217,15 @@ Atlas n'a aucune instruction DSL qui écrit.
 
 La réponse contient `guid`, `type`, `name`, `qualified_name`, `status`, `description`, `owner`,
 `created_by`, `updated_by`, `created` et `updated` (ISO 8601, UTC), `version`, `trino_names`,
-`labels`, `attributes` (les attributs scalaires), `relations` (chaque objet lié par `guid`,
+`labels`, `attributes` (les attributs scalaires), `parameters`, `relations` (chaque objet lié par `guid`,
 `type`, `name` et `qualified_name`, en nombre borné), `classifications`, `terms`,
 `business_metadata`, `custom_attributes` et `cut`. Les champs vides sont omis. La relation
 `meanings` est omise (les mêmes termes que `terms`), tout comme `ddlQueries` (les instructions
 DDL qu'Atlas garde d'une table).
+
+`parameters` garde ceux d'une table qui disent son format, sa taille et ses derniers changements
+(`table_type`, `numRows`, `totalSize`, `metadata_location`...). Les autres sont comptés dans
+`parameters_cut`, jamais répondus : un traitement peut y écrire n'importe quoi, un secret compris.
 
 Pour une `hive_db`, `tables` peut n'en être qu'une partie, ce que dit un `hint` : quand les tables
 Hive et Iceberg tiennent à la base par deux relations de ce nom, Atlas n'en lit qu'une.
@@ -441,12 +482,16 @@ type, cardinalité, optionnel, unique, indexable), et pour un type de relation `
 `endDef2`.
 
 Les définitions de types (`list_types`, `get_type`) et la version d'Atlas (`get_server_info`) ne
-changent qu'avec le modèle du catalogue : elles sont gardées 5 minutes pour chaque utilisateur
+changent qu'avec le modèle du catalogue, et ses décomptes (`get_catalog_overview`) coûtent à Atlas
+un comptage complet : tous sont gardés 5 minutes pour chaque utilisateur
 que voit Atlas, les 256 dernières réponses en tout. Un échec n'est jamais gardé.
 
 ## relationship
 
 ### get_relationship
+
+Non exposé par défaut, puisqu'aucun autre outil ne répond le GUID d'une relation : un agent qui en
+a un par ailleurs a besoin de `MCP_TOOLS=get_relationship`.
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|

@@ -39,7 +39,7 @@ from akko_mcp_atlas.server import (
 from akko_mcp_atlas.token_exchange import TokenExchange
 from akko_mcp_atlas.tools import AtlasTools
 from tests.atlas_double import FakeAtlas
-from tests.tool_doubles import SERVICE_ENV, FakeMCP, core_config, settings
+from tests.tool_doubles import SERVICE_ENV, FakeMCP, core_config, default_tools, settings
 
 TRACE = "0af7651916cd43dd8448eb211c80319c"
 SPAN = "b7ad6b7169203331"
@@ -219,11 +219,11 @@ def test_an_exclusion_of_no_tool_or_of_every_tool_refuses_to_start():
 # build_server
 
 
-def test_the_server_registers_the_eighteen_tools_over_the_atlas_given():
-    """The built-in tools, answering from the transport given, exposed in order."""
+def test_the_server_exposes_the_default_tools_over_the_atlas_given():
+    """The default tools, answering from the transport given, exposed in order."""
     exposed = []
     mcp, client = _build(tools_exposed=exposed.extend)
-    assert list(mcp.tools) == list(BUILTIN_TOOLS) and exposed == list(BUILTIN_TOOLS)
+    assert list(mcp.tools) == default_tools() and exposed == default_tools()
     assert client.settings.identity_mode == "service"
     out = json.loads(mcp.tools["get_server_info"]())
     assert out["atlas_version"] == "2.1.0"

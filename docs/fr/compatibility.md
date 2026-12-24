@@ -9,7 +9,7 @@
 | Python | 3.12, 3.13 (testé sur les deux) |
 | Apache Atlas | 2.1 et 2.3, testés (voir plus bas) ; 2.2 et 2.4 servent la même API REST v2, non testés |
 | Apache Knox | facultatif ; testé contre Knox 1.3 tel qu'une distribution Hadoop le livre (voir plus bas) |
-| API d'Apache Atlas | REST v2 (`/api/atlas/v2/...`) et `admin/version`, `admin/status` ; `GET` seulement |
+| API d'Apache Atlas | REST v2 (`/api/atlas/v2/...`) et `admin/version`, `admin/status`, `admin/metrics` ; `GET` seulement |
 | Fournisseurs d'identité | tout fournisseur OIDC qui publie un JWKS ; l'échange de jetons OAuth 2.0 (RFC 8693) pour le mode `jwt` par défaut, comme l'échange de jetons standard de Keycloak |
 | Kerberos | MIT Kerberos, par `pyspnego` (l'extra `kerberos`), pour `impersonation` et un compte de service Kerberos |
 | MCP | transports `streamable-http`, `sse` et `stdio`, par le SDK officiel `mcp` 2.x |
@@ -24,7 +24,7 @@ kerbérisé que l'essai démarre) se rejouent par leur `run.sh`, dont l'en-tête
 
 | Montage | État |
 |---|---|
-| mode `service`, Basic, en direct vers Apache Atlas 2.3.0 (conteneur) | testé par l'intégration de nuit (`integration/`) : les dix-huit outils, `/ready`, l'audit |
+| mode `service`, Basic, en direct vers Apache Atlas 2.3.0 (conteneur) | testé par l'intégration de nuit (`integration/`) : les dix-huit outils par défaut, `/ready`, l'audit |
 | mode `service`, Basic, en direct vers un Atlas 2.1 livré dans une distribution Hadoop (TLS) | testé à la main : les outils, `/ready`, `--check --strict` |
 | mode `service`, Basic, vers un Atlas 2.1 en service livré dans une distribution Hadoop (http simple, par un relais en boucle locale) | testé par `integration/cluster/` : les outils, `/ready`, le compte retenu après un `401` et libéré quand son fichier de secret change, les limites par appelant et par pod, l'audit contre son schéma, `X-Request-Id` |
 | mode `jwt`, échange de jetons avec Keycloak | l'échange est testé par l'intégration de nuit ; l'intégration n'a pas de Knox, donc Atlas refuse le jeton échangé, comme prévu |

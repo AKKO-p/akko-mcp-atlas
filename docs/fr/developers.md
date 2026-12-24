@@ -43,7 +43,7 @@ flowchart TB
 | `auth`, `identity` | la vérification JWT par JWKS, fermée en cas de doute ; l'appelant vérifié et son jeton, dans des variables de contexte |
 | `token_exchange`, `bounded_http` | l'échange RFC 8693, gardé en mémoire et partagé, borné en temps et en taille |
 | `execution`, `cancellation` | la `CallGate` : limites de débit, places, budget, annulation quand le client part |
-| `tooling`, `tools`, `shaping`, `text` | l'enregistreur et ses annotations, les dix-huit outils, la mise en forme des documents d'Atlas, le nettoyage du texte |
+| `tooling`, `tools`, `shaping`, `text` | l'enregistreur et ses annotations, les dix-neuf outils, la mise en forme des documents d'Atlas, le nettoyage du texte |
 | `atlas.settings`, `atlas.client`, `atlas.identity`, `atlas.spnego`, `atlas.secrets`, `atlas.errors` | la connexion : réglages vérifiés une fois, le client GET seulement, les identifiants d'un appel, SPNEGO, les secrets en fichiers, les échecs |
 | `audit`, `lifecycle`, `log_writer`, `logs` | la ligne d'audit, `server_start` et `server_stop`, le thread d'écriture, les journaux texte ou JSON |
 | `metrics`, `health`, `spans`, `otel` | Prometheus, `/health` et `/ready`, les spans OpenTelemetry |

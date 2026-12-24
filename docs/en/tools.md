@@ -4,13 +4,15 @@
 
 ## Overview
 
-The server exposes eighteen tools, in seven groups (`MCP_TOOLSETS`). Every one of them reads: the
+The server has nineteen tools, in seven groups (`MCP_TOOLSETS`), and exposes all but
+`get_relationship` by default. Every one of them reads: the
 Atlas client sends nothing but `GET`, whatever the arguments.
 
 | Group | Tool | What it reads | Atlas endpoint (`/api/atlas` + ) |
 |---|---|---|---|
-| `search` | `search_entities` | a basic search: text, type, classification, glossary term, database, by pages | `/v2/search/basic`, or `/v2/search/dsl` with `database`; `/v2/entity/bulk` for the comments |
+| `search` | `search_entities` | a basic search: text, type, classification, glossary term, database, owner, label, date of change, what is missing, by pages | `/v2/search/basic`, or `/v2/search/dsl` with one of the last five; `/v2/entity/bulk` for the comments |
 | `search` | `search_dsl` | a query in Atlas's DSL, by pages | `/v2/search/dsl`, `/v2/entity/bulk` for the comments |
+| `search` | `get_catalog_overview` | how many entities the catalogue holds, by type and classification | `/admin/metrics` |
 | `entity` | `get_entity` | one entity by its GUID | `/v2/entity/guid/{guid}` |
 | `entity` | `get_entities` | several entities by their GUIDs | `/v2/entity/bulk` |
 | `entity` | `get_entity_by_name` | one entity by type and qualified name | `/v2/entity/uniqueAttribute/type/{type}` |
@@ -88,7 +90,7 @@ interest answers their columns. The server says so to every host, in the `instru
 initialization, of the tools it exposes only; a host may pass them to its model, or not.
 
 When the agent knows no name, `search_entities` finds one (`query`, `type_name`,
-`classification`); `list_types` and `get_type` tell it which types and attributes a DSL query can
+`classification`), and `get_catalog_overview` tells how much there is; `list_types` and `get_type` tell it which types and attributes a DSL query can
 use.
 
 ## search
@@ -105,13 +107,24 @@ use.
 | `offset` | integer | `0` | where the page starts, up to `MCP_SEARCH_MAX_OFFSET` |
 | `include_deleted` | boolean | `false` | also return deleted entities |
 | `database` | string | `""` | a Hive database (a Trino schema): keep its tables, Iceberg ones included, or its columns with `type_name` `hive_column` |
+| `owner` | string | `""` | the exact name of an owner, in its case |
+| `label` | string | `""` | the exact name of a label |
+| `modified_after` | string | `""` | a date or a time in ISO 8601 (UTC without an offset): keep what was modified in Atlas since, the latest first |
+| `missing` | `none`, `description`, `owner` | `none` | keep what has no description nor comment, or no owner; tables, unless `type_name` says otherwise |
 
-At least one of `query`, `type_name`, `classification`, `term` and `database` is required.
+At least one filter is required, and an entity meets all those given.
 
 `database` alone lists the tables of a database, of every type of `ATLAS_TABLE_TYPES`, sorted by
 name. It is exact: a free text such as
 `sales` finds the words of names and descriptions, not the tables of the database `sales`. With
-`database`, `query` matches names only, and `term` is refused.
+`database`, `owner`, `label`, `modified_after` or `missing`, `query` matches names only, and `term`
+is refused.
+
+Atlas cannot tell what is missing, and answers a label loosely (`gold` for `gol`): with `missing`
+or `label`, the server reads the entities by pages, 500 a call at most, and checks each. The page
+may then be short, or empty, and still have a `next_offset`, which counts the entities read: the
+end is an answer without it. An entity whose comment could not be read is counted in
+`not_checked`, never said to have none.
 
 In `query`, what follows the `@` of a qualified name (`finance.payments@primary`) is left out:
 Atlas's index splits a text there, and would match the whole catalogue or nothing.
@@ -119,6 +132,7 @@ Atlas's index splits a text there, and would match the whole catalogue or nothin
 ```json
 {"name": "search_entities", "arguments": {"query": "payments", "type_name": "hive_table", "limit": 10}}
 {"name": "search_entities", "arguments": {"database": "finance", "limit": 100}}
+{"name": "search_entities", "arguments": {"database": "finance", "missing": "description"}}
 ```
 
 The answer lists `entities`, each with `guid`, `type`, `name`, `qualified_name`, `status`,
@@ -153,6 +167,29 @@ again fails again. The columns of a table are best asked by their qualified name
 (`invalid_argument`) before Atlas is asked: the page is given by the arguments, so that
 `next_offset` stays true. The DSL reads only: Atlas has no DSL statement that writes.
 
+A business metadata is asked as `type where group.attribute = "value"`, with a type it applies to:
+`hive_table where governance.domain = "finance"`.
+
+### get_catalog_overview
+
+No argument. How much the catalogue holds, in one request: `entities` and `entities_deleted`,
+`tables` (how many of each type of `ATLAS_TABLE_TYPES`), `types` (how many entities of exactly
+each type, the largest first), `classifications` (how many entities carry each) and `as_of`, when
+Atlas counted them. The answer is kept 5 minutes.
+
+```json
+{"as_of": "2026-01-31T08:00:00.000Z", "entities": 125, "entities_deleted": 0,
+ "tables": {"hive_table": 21, "iceberg_table": 16},
+ "types": {"hive_column": 40, "iceberg_column": 40, "hive_table": 21, "iceberg_table": 16, "hive_db": 8},
+ "classifications": {"PII": 4}}
+```
+
+Atlas counts its whole catalogue, whoever asks: the counts, and the names of the types and
+classifications, include what the caller may not open. Leave the tool out
+(`MCP_EXCLUDE_TOOLS=get_catalog_overview`) where that is too much. To count what one database
+holds, end a DSL query with `select count()`:
+`hive_table where qualifiedName like "finance.*" select count()`.
+
 ## entity
 
 ### get_entity
@@ -168,11 +205,15 @@ again fails again. The columns of a table are best asked by their qualified name
 
 The answer holds `guid`, `type`, `name`, `qualified_name`, `status`, `description`, `owner`,
 `created_by`, `updated_by`, `created` and `updated` (ISO 8601, UTC), `version`, `trino_names`,
-`labels`, `attributes` (the scalar attributes), `relations` (each related object by `guid`,
+`labels`, `attributes` (the scalar attributes), `parameters`, `relations` (each related object by `guid`,
 `type`, `name` and `qualified_name`, bounded), `classifications`, `terms`, `business_metadata`,
 `custom_attributes` and `cut`. Empty fields are left out. The relation `meanings` is left out
 (the same terms as `terms`), and so is `ddlQueries` (the DDL statements Atlas keeps of a
 table).
+
+`parameters` keeps those of a table that tell its format, its size and its last changes
+(`table_type`, `numRows`, `totalSize`, `metadata_location`...). The others are counted in
+`parameters_cut`, never answered: a job may write anything there, a credential included.
 
 For a `hive_db`, `tables` may be a part of them, which a `hint` says: when Hive and Iceberg tables
 hang on the database by two relationships of that name, Atlas reads one. `list_catalog_tables`, or
@@ -424,12 +465,16 @@ enum), `attributes` and `relationship_attributes` (name, type, cardinality, opti
 indexable), and for a relationship type `endDef1` and `endDef2`.
 
 The type definitions (`list_types`, `get_type`) and Atlas's version (`get_server_info`) change
-only with the catalogue's model: they are kept 5 minutes for each user Atlas sees, the latest 256
+only with the catalogue's model, and its counts (`get_catalog_overview`) cost Atlas a count of
+everything: they are kept 5 minutes for each user Atlas sees, the latest 256
 answers in all. A failure is never kept.
 
 ## relationship
 
 ### get_relationship
+
+Not exposed by default, since no other tool answers the GUID of a relationship: an agent that has
+one from elsewhere needs `MCP_TOOLS=get_relationship`.
 
 | Argument | Type | Default | Meaning |
 |---|---|---|---|

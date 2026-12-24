@@ -91,7 +91,13 @@ _GUIDANCE = (
     (
         "search_entities",
         "search_entities looks for words, in names and descriptions; its database argument lists "
-        "what one database holds.",
+        "what one database holds. It also filters by owner, label, date of change, and what has "
+        "no description or no owner.",
+    ),
+    (
+        "get_catalog_overview",
+        "To know how many tables or classified entities the catalogue holds, call "
+        "get_catalog_overview: never count them page by page.",
     ),
 )
 _GUIDANCE_END = (

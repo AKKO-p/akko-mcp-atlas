@@ -9,7 +9,7 @@
 | Python | 3.12, 3.13 (tested on both) |
 | Apache Atlas | 2.1 and 2.3, tested (see below); 2.2 and 2.4 serve the same REST v2 API, untested |
 | Apache Knox | optional; tested against Knox 1.3 as a Hadoop distribution ships it (see below) |
-| Apache Atlas API | REST v2 (`/api/atlas/v2/...`) and `admin/version`, `admin/status`; `GET` only |
+| Apache Atlas API | REST v2 (`/api/atlas/v2/...`) and `admin/version`, `admin/status`, `admin/metrics`; `GET` only |
 | Identity providers | any OIDC provider that publishes a JWKS; OAuth 2.0 Token Exchange (RFC 8693) for the default `jwt` mode, such as Keycloak's standard token exchange |
 | Kerberos | MIT Kerberos, through `pyspnego` (the `kerberos` extra), for `impersonation` and a Kerberos service account |
 | MCP | transports `streamable-http`, `sse` and `stdio`, through the official `mcp` SDK 2.x |
@@ -24,7 +24,7 @@ starts) are replayed by their `run.sh`, whose header says what to give it.
 
 | Setup | State |
 |---|---|
-| `service` mode, Basic, direct to Apache Atlas 2.3.0 (container) | tested by the nightly integration (`integration/`): the eighteen tools, `/ready`, the audit |
+| `service` mode, Basic, direct to Apache Atlas 2.3.0 (container) | tested by the nightly integration (`integration/`): the eighteen default tools, `/ready`, the audit |
 | `service` mode, Basic, direct to an Atlas 2.1 shipped in a Hadoop distribution (TLS) | tested by hand: the tools, `/ready`, `--check --strict` |
 | `service` mode, Basic, to a running Atlas 2.1 shipped in a Hadoop distribution (plain http, through a loopback relay) | tested by `integration/cluster/`: the tools, `/ready`, the account held after a `401` and released when its secret file changes, the limits per caller and per pod, the audit against its schema, `X-Request-Id` |
 | `jwt` mode, token exchange with Keycloak | the exchange is tested by the nightly integration; the integration has no Knox, so Atlas refuses the exchanged token, as expected |

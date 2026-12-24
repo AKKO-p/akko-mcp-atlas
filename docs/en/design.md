@@ -160,12 +160,12 @@ serve another: Atlas takes the user from the session and would ignore `doAs`.
 
 | Group (`MCP_TOOLSETS`) | Tools |
 |---|---|
-| `search` | `search_entities` (basic search: type, text, classification, term, pagination), `search_dsl` (DSL bounded in length) |
+| `search` | `search_entities` (basic search: type, text, classification, term, pagination; owner, label, date of change, what is missing), `search_dsl` (DSL bounded in length), `get_catalog_overview` (counts) |
 | `entity` | `get_entity`, `get_entities` (several GUIDs), `get_entity_by_name`, `list_catalog_tables` (the tables of a schema), `describe_catalog_table` (Trino name `catalog.schema.table`), `describe_catalog_tables` (several), `get_entity_classifications`, `get_entity_audit` |
 | `lineage` | `get_lineage` (depth and nodes bounded) |
 | `glossary` | `list_glossaries`, `get_glossary`, `get_term` |
 | `types` | `list_types`, `get_type` |
-| `relationship` | `get_relationship` |
+| `relationship` | `get_relationship` (not exposed by default: no tool answers the GUID it needs) |
 | `admin` | `get_server_info` (version) |
 
 Common rules:

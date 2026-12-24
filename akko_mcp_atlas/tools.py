@@ -1,4 +1,4 @@
-"""The built-in tools: eighteen reads of Atlas, none that writes.
+"""The built-in tools: nineteen reads of Atlas, none that writes.
 
 Every tool validates its arguments before Atlas is asked anything: a GUID, a type name or
 a classification name is a short identifier (``GUID``, ``TYPE_NAME``), a text holds no
@@ -15,6 +15,7 @@ shaped (`akko_mcp_atlas.shaping`) and bounded to ``MCP_MAX_RESULT_BYTES``.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import time
 from collections import OrderedDict
@@ -80,6 +81,11 @@ _COLUMNS_READ = 500
 _ENTITIES_REQUESTS = 12
 # The types of the columns of tables, in the order they are asked.
 _COLUMN_TYPES = ("hive_column", "iceberg_column")
+# The entities one search looks through when Atlas cannot apply its filter itself (a label, an
+# entity without a description or an owner): past them, the answer says where to go on.
+_SCANNED = 500
+# A label, as Atlas accepts them.
+_LABEL = re.compile(r"[A-Za-z0-9_-]{1,50}")
 # What a name must not hold to stay one name inside the quotes of a DSL query.
 _DSL_SPECIAL = re.compile(r"[\"'\\*?]")
 _COLUMN_ATTRIBUTES = ("type", "comment", "description", "position")
@@ -332,29 +338,62 @@ class AtlasTools:
                 "its columns with type_name hive_column; query then matches names only"
             ),
         ] = "",
+        owner: Annotated[
+            str, _arg("keep the entities of this owner: the exact name, in its case")
+        ] = "",
+        label: Annotated[str, _arg("keep the entities that carry this label: the exact name")] = "",
+        modified_after: Annotated[
+            str,
+            _arg(
+                "keep the entities modified in Atlas since this date, 2026-01-31 or "
+                "2026-01-31T08:00:00Z (UTC); the latest first"
+            ),
+        ] = "",
+        missing: Annotated[
+            Literal["none", "description", "owner"],
+            _arg(
+                "keep the entities without a description (nor a comment), or without an owner; "
+                "tables, unless type_name says otherwise"
+            ),
+        ] = "none",
     ) -> str:
         """Find entities (tables, columns, databases, processes...) in the Atlas catalogue.
 
-        Give one or more of query, type_name, classification, term and database. To list the
-        tables of a database, give database alone. Answers "entities",
+        Give one or more of these filters; an entity must meet them all. With database, owner,
+        label, modified_after or missing, query matches names only and term is refused. To list
+        the tables of a database, give database alone. Answers "entities",
         each with guid, type, name, qualified_name, a short description, owner,
         classifications, terms and, for a table, trino_names; "count" (the entities served),
         "next_offset" (where the next page starts) when there may be more, and
         "approximate_count", Atlas's estimate of all matches. Read one with get_entity.
         """
         try:
-            if not (query or type_name or classification or term or database):
+            if missing not in ("none", "description", "owner"):
+                raise ValueError("missing must be description or owner")
+            exact = bool(database or owner or label or modified_after or missing != "none")
+            if not (query or type_name or classification or term or exact):
                 raise ValueError(
-                    "give a query, a type_name, a classification, a term or a database"
+                    "give a query, a type_name, a classification, a term, a database, an owner, "
+                    "a label, modified_after or missing"
                 )
-            if database:
+            if exact:
                 if term:
-                    raise ValueError("give a term or a database, not both")
+                    raise ValueError(
+                        "give a term, or one of database, owner, label, modified_after and "
+                        "missing, not both"
+                    )
                 size, start = self._limit(limit), self._offset(offset)
-                dsl = self._database_query(
-                    database, query, type_name, classification, include_deleted
+                tables = bool(database) or missing != "none"
+                dsl = self._filtered_query(
+                    self._types_query(type_name, classification, tables),
+                    self._conditions(database, owner, label, modified_after),
+                    query,
+                    include_deleted,
+                    latest=bool(modified_after),
                 )
                 note(query=dsl)
+                if label or missing != "none":
+                    return await self._scan(dsl, size, start, label, missing)
                 doc = await self._get(
                     "/v2/search/dsl", {"query": dsl, "limit": size, "offset": start}
                 )
@@ -379,33 +418,128 @@ class AtlasTools:
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc, HINTS_SEARCH)
 
-    def _database_query(
-        self, database: str, query: str, type_name: str, classification: str, deleted: bool
-    ) -> str:
-        """The DSL query of what a Hive database holds, by its qualified name: exact, where a
-        free text also matches the texts that quote the database. Every value is checked to
-        hold nothing that closes its quotes."""
-        if not isinstance(database, str) or not _DATABASE.fullmatch(database):
-            raise ValueError("database must be the name of a database: letters, digits, _ and -")
+    def _types_query(self, type_name: str, classification: str, tables: bool) -> str:
+        """The start of a DSL query of the entities of ``type_name``, else of the tables, else
+        of every type that has a name and an owner."""
         isa = f" isa {check_type_name(classification, 'classification')}" if classification else ""
         if type_name:
-            start = f"{check_type_name(type_name)}{isa} where"
-        else:
-            start = _of_types(self.settings.table_types, isa)
-        return self._names_query(start, f"{database.lower()}.*", query, deleted)
+            return f"{check_type_name(type_name)}{isa} where"
+        return _of_types(self.settings.table_types, isa) if tables else f"Asset{isa} where"
 
-    def _names_query(self, start: str, pattern: str, query: str, deleted: bool = False) -> str:
-        """The DSL query ``start`` of the entities whose qualified name follows ``pattern`` and
-        whose name holds ``query``, sorted by name."""
-        text = f'{start} qualifiedName like "{pattern}"'
+    @staticmethod
+    def _conditions(database: str, owner: str, label: str, modified_after: str) -> list[str]:
+        """The DSL conditions of the filters given. Every value is checked to hold nothing that
+        closes its quotes. A database is found by the qualified names: exact, where a free text
+        also matches the texts that quote it. Atlas answers a label loosely (``gol`` finds
+        ``gold``): the caller checks it (``_scan``)."""
+        found = []
+        if database:
+            if not isinstance(database, str) or not _DATABASE.fullmatch(database):
+                raise ValueError(
+                    "database must be the name of a database: letters, digits, _ and -"
+                )
+            found.append(f'qualifiedName like "{database.lower()}.*"')
+        if owner:
+            check_text(owner, "owner", MAX_NAME_CHARS)
+            if '"' in owner or "\\" in owner:
+                raise ValueError("owner must hold no quote and no backslash")
+            found.append(f'owner = "{owner}"')
+        if label:
+            if not isinstance(label, str) or not _LABEL.fullmatch(label):
+                raise ValueError("label must be 1 to 50 letters, digits, _ and -")
+            found.append(f'__labels like "*|{label}|*"')
+        if modified_after:
+            found.append(f'__modificationTimestamp >= "{_utc(modified_after)}"')
+        return found
+
+    def _filtered_query(
+        self,
+        start: str,
+        conditions: Sequence[str],
+        query: str,
+        deleted: bool = False,
+        latest: bool = False,
+    ) -> str:
+        """The DSL query ``start`` of the entities that meet ``conditions`` and whose name holds
+        ``query``, as written or in lower case, sorted by name or, with ``latest``, by the time
+        of their last change."""
+        wanted = list(conditions)
         if query:
             check_text(query, "query", self.config.query_max_chars)
             if '"' in query or "\\" in query:
-                raise ValueError("query must hold no quote and no backslash with a database")
-            text += f' and name like "*{query.strip().strip("*").lower()}*"'
+                raise ValueError("query must hold no quote and no backslash with these filters")
+            text = query.strip().strip("*")
+            names = [f'name like "*{t}*"' for t in dict.fromkeys((text, text.lower()))]
+            wanted.append(names[0] if len(names) == 1 else f"({' or '.join(names)})")
         if not deleted:
-            text += ' and __state = "ACTIVE"'
-        return text + " orderby name"
+            wanted.append('__state = "ACTIVE"')
+        # Atlas needs one condition after "where": every entity has a type.
+        order = "__modificationTimestamp desc" if latest else "name"
+        return f"{start} {' and '.join(wanted) or '__typeName like "*"'} orderby {order}"
+
+    async def _scan(self, dsl: str, limit: int, offset: int, label: str, missing: str) -> str:
+        """The entities ``dsl`` finds that carry ``label`` and lack ``missing``, which Atlas
+        cannot tell by itself: read by pages, up to ``limit`` found or ``_SCANNED`` read.
+        ``next_offset`` counts the entities read, not those answered. One whose comment could
+        not be read is never said to have none: it is counted in ``not_checked``."""
+        found: list[tuple[int, Mapping[str, Any]]] = []
+        at, page_size, unread, over = offset, self.config.search_max_limit, 0, False
+        while len(found) <= limit and at < offset + _SCANNED and not over:
+            doc = await self._get(
+                "/v2/search/dsl", {"query": dsl, "limit": page_size, "offset": at}
+            )
+            page = _list(_mapping(doc).get("entities"))[:page_size]
+            kept = [
+                (at + i, h)
+                for i, h in enumerate(page)
+                if isinstance(h, Mapping)
+                and h.get("guid") != "-1"  # hidden from the caller
+                and (not label or label in _list(h.get("labels")))
+                and (missing == "none" or _blank(_mapping(h.get("attributes")).get(missing)))
+            ]
+            if missing == "description":
+                read = await self._attributes([str(h.get("guid")) for _, h in kept])
+                unread += sum(h.get("guid") not in read for _, h in kept)
+                kept = [
+                    (i, h)
+                    for i, h in kept
+                    if h.get("guid") in read
+                    and all(
+                        _blank(read[str(h["guid"])].get(k))
+                        for k in ("userDescription", "description", "comment")
+                    )
+                ]
+            found += kept
+            over = len(page) < page_size
+            at += len(page)
+        headers = [h for _, h in found[:limit]]
+        if missing != "description":
+            headers = await self._with_comments(headers)
+        items = [self.shaper.header(h) for h in headers]
+        out = bounded({"entities": items}, self.config.max_result_bytes - 256, ("entities",))
+        if "error" not in out:
+            served = len(_list(out.get("entities")))
+            out["count"] = served
+            if served < len(found):
+                out["next_offset"] = found[served][0]
+            elif not over:
+                out["next_offset"] = at
+            if unread:
+                out["not_checked"] = unread
+            if not items and not over:
+                out["hint"] = "nothing found so far: go on with next_offset"
+            elif not items and unread:
+                out["hint"] = "atlas did not answer the comments of some entities: this is no proof"
+            elif not items:
+                out["hint"] = (
+                    "nothing matched: try fewer filters, or another type_name (list_types)"
+                )
+            note(
+                entities=[i["guid"] for i in items[:served] if i.get("guid")],
+                rows=served,
+                truncated="next_offset" in out,
+            )
+        return dumps(out)
 
     async def _with_comments(self, headers: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
         """``headers`` with the comment of the tables and columns that have no description: a
@@ -488,7 +622,8 @@ class AtlasTools:
                 'an Atlas DSL query, such as: hive_table where qualifiedName like "sales.*" (the '
                 "tables of a database: db.name leaves the Iceberg ones out); hive_column "
                 'where qualifiedName like "sales.orders.*" select name, type; hive_table isa '
-                "PII. No limit "
+                'PII; hive_table where governance.domain = "finance" (a business metadata); '
+                "end with select count() to count. No limit "
                 "or offset clause: give them as arguments"
             ),
         ],
@@ -525,6 +660,44 @@ class AtlasTools:
             )
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
+
+    async def get_catalog_overview(self) -> str:
+        """How much the catalogue holds, in one call: "entities" (all of them), "tables" and
+        "types" (how many of each type), "classifications" (how many entities carry each),
+        and "as_of", when Atlas counted them. The counts are of the whole catalogue, whoever asks.
+        To count what one database holds, use search_dsl with select count()."""
+        try:
+            doc = await self._get_model("/admin/metrics")
+            data = _mapping(_mapping(doc).get("data"))
+            entity = _mapping(data.get("entity"))
+            if "entityActive" not in entity:
+                raise AtlasNotFound("atlas answered no count of its entities")
+            types = self._counts(entity.get("entityActive"))
+            answer: dict[str, Any] = {
+                "as_of": iso_time(_mapping(data.get("general")).get("collectionTime")),
+                "entities": sum(types.values()),
+                "entities_deleted": sum(self._counts(entity.get("entityDeleted")).values()),
+                "tables": {t: types.get(t, 0) for t in self.settings.table_types},
+            }
+            self.shaper.bounded_mapping(answer, "types", types)
+            self.shaper.bounded_mapping(
+                answer,
+                "classifications",
+                self._counts(_mapping(data.get("tag")).get("tagEntities")),
+            )
+            note(rows=1)
+            return self._answer(answer)
+        except Exception as exc:  # a failure is an answer the agent can act on, never a crash
+            return error_answer(exc)
+
+    def _counts(self, values: Any) -> dict[str, int]:
+        """The counts of a mapping by cleaned name, the largest first, without the zeros."""
+        found = {
+            self.shaper.name(k): v
+            for k, v in _mapping(values).items()
+            if isinstance(v, int) and not isinstance(v, bool) and v > 0 and self.shaper.name(k)
+        }
+        return dict(sorted(found.items(), key=lambda item: (-item[1], item[0])))
 
     # entity
 
@@ -791,7 +964,7 @@ class AtlasTools:
                 first = _of_types(types)
             else:
                 key, pattern, first = "schemas", f"*@{cluster}", "hive_db where"
-            dsl = self._names_query(first, pattern, name_contains)
+            dsl = self._filtered_query(first, [f'qualifiedName like "{pattern}"'], name_contains)
             note(query=dsl)
             doc = await self._get(
                 "/v2/search/dsl", {"query": dsl, "limit": length_, "offset": start}
@@ -1580,6 +1753,7 @@ class AtlasTools:
 TITLES: dict[str, str] = {
     "search_entities": "Search the Atlas catalogue",
     "search_dsl": "Run an Atlas DSL query",
+    "get_catalog_overview": "Count what the catalogue holds",
     "get_entity": "Read an Atlas entity",
     "get_entities": "Read several Atlas entities",
     "get_entity_by_name": "Read an Atlas entity by name",
@@ -1619,6 +1793,26 @@ def _nearest_first(root: str, nodes: Mapping[str, Any], relations: list[Any]) ->
                 seen.add(other)
                 order.append(other)
     return order + [g for g in nodes if g not in seen]
+
+
+def _utc(value: Any) -> str:
+    """A date or a time an agent wrote, in ISO 8601, as a DSL query compares it: in UTC, which
+    is also what a time without an offset is."""
+    try:
+        moment = dt.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=dt.timezone.utc)
+        moment = moment.astimezone(dt.timezone.utc)
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        raise ValueError(
+            "modified_after must be a date, 2026-01-31, or a time, 2026-01-31T08:00:00Z"
+        ) from None
+    return f"{moment.replace(tzinfo=None).isoformat(timespec='milliseconds')}Z"
+
+
+def _blank(value: Any) -> bool:
+    """Whether an attribute says nothing: absent, or a text of spaces."""
+    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _of_types(types: Sequence[str], isa: str = "") -> str:

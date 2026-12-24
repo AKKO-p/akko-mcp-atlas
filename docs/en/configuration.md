@@ -94,7 +94,7 @@ before it expires, for 1024 callers at most.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `MCP_TOOLSETS` | comma-separated groups of built-in tools: `search`, `entity`, `lineage`, `glossary`, `types`, `relationship`, `admin` (see [The tools](tools.md#overview)). Set to an empty value, no group | unset: every group, the eighteen tools |
+| `MCP_TOOLSETS` | comma-separated groups of built-in tools: `search`, `entity`, `lineage`, `glossary`, `types`, `relationship`, `admin` (see [The tools](tools.md#overview)). Set to an empty value, no group | unset: every group but `relationship`, eighteen tools |
 | `MCP_TOOLS` | comma-separated built-in tools added to the groups | none |
 | `MCP_EXCLUDE_TOOLS` | comma-separated tools left out, a plugin's or an extension's included; it wins over the two others | none |
 | `MCP_READ_ONLY` | kept for the write tools of a later release: this release has none, and `false` is a startup error | `true` |
@@ -102,8 +102,8 @@ before it expires, for 1024 callers at most.
 A tool left out is not registered: it is absent from `tools/list`, and a call to it is refused as
 one to an unknown tool. A name that is no group or no tool refuses to start, and so does a choice
 that leaves no tool. The instructions sent to MCP hosts tell an
-agent how to read the catalogue in few calls, with the tools exposed only; when fewer than
-eighteen built-in tools are exposed, they list them too.
+agent how to read the catalogue in few calls, with the tools exposed only; when one
+of the tools of the default choice is not exposed, they list those that are.
 
 ## Bounds of the tools
 

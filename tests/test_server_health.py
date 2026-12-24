@@ -13,7 +13,6 @@ from starlette.testclient import TestClient
 
 from akko_mcp_atlas.atlas.client import USER_AGENT, AtlasClient
 from akko_mcp_atlas.audit import InMemoryAudit, note
-from akko_mcp_atlas.config import BUILTIN_TOOLS
 from akko_mcp_atlas.health import (
     READINESS_CODES,
     LoopWatch,
@@ -26,7 +25,7 @@ from akko_mcp_atlas.health import (
 from akko_mcp_atlas.metrics import Metrics
 from akko_mcp_atlas.server import build_server, guidance_for
 from tests.atlas_double import TABLE_GUID, FakeAtlas, header
-from tests.tool_doubles import FakeMCP, core_config, settings
+from tests.tool_doubles import FakeMCP, core_config, default_tools, settings
 
 _CFG = core_config(server_name="atlas-mcp")
 
@@ -43,7 +42,7 @@ def _build(config=_CFG, **kw):
 def test_build_server_returns_mcp_and_client():
     """An injected FakeMCP factory tests the assembly without depending on an SDK version."""
     mcp, client = _build()
-    assert set(mcp.tools) == set(BUILTIN_TOOLS)
+    assert list(mcp.tools) == default_tools()
     assert isinstance(client, AtlasClient)
 
 
@@ -56,7 +55,7 @@ def test_build_server_applies_extra_registrars():
             return "ok"
 
     mcp, _ = _build(extra_tool_registrars=[registrar])
-    assert len(mcp.tools) == len(BUILTIN_TOOLS) + 1
+    assert len(mcp.tools) == len(default_tools()) + 1
     assert "outil_maison" in mcp.tools
 
 

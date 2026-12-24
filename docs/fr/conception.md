@@ -136,12 +136,12 @@ Apache Atlas (direct ou via Knox)
 
 | Groupe (`MCP_TOOLSETS`) | Outils |
 |---|---|
-| `search` | `search_entities` (recherche basique : type, texte, classification, terme, pagination), `search_dsl` (DSL borné en longueur) |
+| `search` | `search_entities` (recherche basique : type, texte, classification, terme, pagination ; propriétaire, label, date de modification, ce qui manque), `search_dsl` (DSL borné en longueur), `get_catalog_overview` (décomptes) |
 | `entity` | `get_entity`, `get_entities` (plusieurs GUID), `get_entity_by_name`, `list_catalog_tables` (les tables d'un schéma), `describe_catalog_table` (nom Trino `catalog.schema.table`), `describe_catalog_tables` (plusieurs), `get_entity_classifications`, `get_entity_audit` |
 | `lineage` | `get_lineage` (profondeur et nœuds bornés) |
 | `glossary` | `list_glossaries`, `get_glossary`, `get_term` |
 | `types` | `list_types`, `get_type` |
-| `relationship` | `get_relationship` |
+| `relationship` | `get_relationship` (non exposé par défaut : aucun outil ne répond le GUID qu'il demande) |
 | `admin` | `get_server_info` (version) |
 
 Règles communes :

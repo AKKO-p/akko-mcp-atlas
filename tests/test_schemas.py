@@ -8,12 +8,11 @@ import anyio
 import pytest
 from mcp.server.mcpserver import MCPServer
 
-from akko_mcp_atlas.config import BUILTIN_TOOLS
 from akko_mcp_atlas.server import build_server
 from akko_mcp_atlas.tooling import UNTRUSTED_NOTE
 from akko_mcp_atlas.tools import TITLES
 from tests.atlas_double import FakeAtlas
-from tests.tool_doubles import core_config, settings
+from tests.tool_doubles import core_config, default_tools, settings
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +45,8 @@ def _keys(node):
 
 
 def test_every_tool_is_listed_in_order(listed):
-    """The eighteen built-in tools, in the order of registration."""
-    assert list(listed) == list(BUILTIN_TOOLS)
+    """The tools exposed by default, in the order of registration."""
+    assert list(listed) == default_tools()
 
 
 def test_no_schema_holds_any_of_or_a_null(listed):

@@ -32,6 +32,27 @@ _JSON_SCALARS = (str, int, float, bool)
 # relations, its custom attributes, a group of business metadata): an entity type rarely
 # defines more, and each may be up to a list of texts.
 MAX_FIELDS = 200
+# The parameters of a table an answer keeps: its format, its size, its last changes. The others are
+# counted only: an engine or a job writes what it wants there, a credential included.
+TABLE_PARAMETERS = (
+    "table_type",
+    "format-version",
+    "write.format.default",
+    "storage_handler",
+    "transactional",
+    "external.table.purge",
+    "metadata_location",
+    "current-snapshot-timestamp-ms",
+    "snapshot-count",
+    "numFiles",
+    "numPartitions",
+    "numRows",
+    "rawDataSize",
+    "totalSize",
+    "last_modified_by",
+    "last_modified_time",
+    "transient_lastDdlTime",
+)
 # The characters of a description in a list of entities (a search, a lineage): enough to
 # tell them apart; get_entity answers it whole (MCP_TEXT_CHARS).
 SUMMARY_CHARS = 300
@@ -317,6 +338,13 @@ class Shaper:
                     if kept is not None and kept != "" and kept != []:
                         scalars[name] = kept
         self.bounded_mapping(out, "attributes", scalars)
+        parameters = _object(attributes.get("parameters"))
+        told = {k: self.scalar(parameters.get(k), f"parameters.{k}", cut) for k in TABLE_PARAMETERS}
+        told = compact(told)
+        if told:
+            out["parameters"] = told
+        if len(parameters) > len(told):
+            out["parameters_cut"] = len(parameters) - len(told)
         self.bounded_mapping(out, "relations", relations)
         for name in out.get("relations", {}).copy():
             if f"{name}_cut" in relations_cut:

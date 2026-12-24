@@ -105,8 +105,8 @@ server:
   # the image.
   toolPlugins: []
   extensions: []
-  # The built-in tools exposed: the groups of `toolsets` (MCP_TOOLSETS; null keeps every group:
-  # search, entity, lineage, glossary, types, relationship, admin), plus the tools of `tools`
+  # The built-in tools exposed: the groups of `toolsets` (MCP_TOOLSETS; null keeps search,
+  # entity, lineage, glossary, types and admin; `relationship` is the other), plus those of `tools`
   # (MCP_TOOLS), minus those of `excludeTools` (MCP_EXCLUDE_TOOLS), which may also name a
   # plugin's tool. A name that is no group or no tool refuses to render; so does a choice that
   # leaves no tool. Every tool reads; none writes.

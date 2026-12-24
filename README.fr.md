@@ -36,7 +36,7 @@ Les réponses sont bornées et nettoyées, et chaque appel laisse une ligne d'au
 Un agent qui travaille sur une plateforme de données doit savoir ce que signifient les données :
 quelle table contient les clients, quelles colonnes sont des données personnelles, quel terme de
 glossaire définit « compte actif », d'où viennent les données d'une table. Atlas le sait. Ce
-serveur en donne à un agent une surface petite et prévisible : dix-huit outils dont un modèle
+serveur en donne à un agent une surface petite et prévisible : dix-neuf outils dont un modèle
 comprend les descriptions, des réponses aux limites strictes, un texte du catalogue traité comme
 une donnée non fiable, et aucun moyen de changer le catalogue par lui. Il ne décide pas des
 accès : Atlas et Ranger décident pour chaque utilisateur avec les politiques qu'ils ont déjà, ou,
@@ -116,7 +116,7 @@ Ces pages décrivent `main`. La documentation d'une version se trouve à son tag
 | [Compatibilité](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/compatibility.md) | versions d'Atlas, de Knox et de Python, les adresses, ce que demande chaque mode |
 | [Déploiement](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/deployment.md) | installer et lancer, les transports, à côté d'akko-mcp-trino, le conteneur, Kubernetes |
 | [Identité](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/identity.md) | les trois modes d'identité, Knox et l'échange de jetons, Kerberos et `doAs`, la vérification des jetons |
-| [Les outils](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/tools.md) | les dix-huit outils, leurs arguments, leurs réponses, leurs erreurs |
+| [Les outils](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/tools.md) | les dix-neuf outils, leurs arguments, leurs réponses, leurs erreurs |
 | [Configuration](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/configuration.md) | chaque variable `ATLAS_*` et `MCP_*`, avec son défaut et ses limites |
 | [Sécurité](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/security.md) | ce que couvre la lecture seule, Atlas et Ranger d'abord, le texte non fiable, vérifier une version |
 | [Audit](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/fr/audit.md) | chaque champ de la ligne d'audit, les refus, relier un appel à Atlas et à Ranger |
