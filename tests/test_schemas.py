@@ -64,9 +64,10 @@ def test_the_schemas_name_the_arguments_and_their_types(listed):
     lineage = listed["get_lineage"].input_schema
     assert lineage["required"] == ["guid"]
     assert lineage["properties"]["direction"]["enum"] == ["INPUT", "OUTPUT", "BOTH"]
-    assert lineage["properties"]["depth"] == {
+    depth = dict(lineage["properties"]["depth"])
+    depth.pop("title", None)  # the SDK writes one before 2.4, and none since: a host needs none
+    assert depth == {
         "default": 0,
-        "title": "Depth",
         "type": "integer",
         "minimum": 0,
         "description": "the hops at most; 0: the server's default",
