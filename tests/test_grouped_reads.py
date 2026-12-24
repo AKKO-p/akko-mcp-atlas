@@ -81,7 +81,7 @@ def queries_of(fake):
 def test_the_tables_of_a_schema_come_in_one_call_with_their_comments():
     """Two requests to Atlas; what repeats on each table is left out."""
     found = [table(1, classificationNames=["PII"]), table(2)]
-    fake = atlas({"hive_table": found}, {guid(1): {"comment": "Orders"}})
+    fake = atlas({"Asset": found}, {guid(1): {"comment": "Orders"}})
     call, audit = tools_over(fake)
     out = call("list_catalog_tables", catalog="Hive", schema="S")
     assert out == {
@@ -105,12 +105,16 @@ def test_the_tables_of_a_schema_come_in_one_call_with_their_comments():
 @pytest.mark.parametrize(
     ("catalog", "start"),
     [
-        ("hive", 'hive_table where __typeName = "hive_table" and qualifiedName like "s.*@cm"'),
-        ("lake", 'hive_table where qualifiedName like "s.*@cm"'),
+        ("hive", 'Asset where (__typeName = "hive_table") and qualifiedName like "s.*@cm"'),
+        (
+            "lake",
+            'Asset where (__typeName = "hive_table" or __typeName = "iceberg_table") and '
+            'qualifiedName like "s.*@cm"',
+        ),
     ],
 )
 def test_a_catalog_of_one_type_lists_that_type_only(catalog, start):
-    """ATLAS_CATALOG_TABLE_TYPES keeps the subtypes out; without it they are listed."""
+    """ATLAS_CATALOG_TABLE_TYPES keeps the others out; without it, ATLAS_TABLE_TYPES."""
     fake = atlas({})
     call, _ = tools_over(fake)
     call("list_catalog_tables", catalog=catalog, schema="s", name_contains="ord")
@@ -130,7 +134,7 @@ def test_without_a_schema_the_schemas_are_listed():
 def test_a_long_schema_is_read_by_pages_without_the_hidden_tables():
     """A hidden table (GUID -1) is left out, and the next page starts after it."""
     found = [table(1), table(2, guid="-1"), table(3), table(4)]
-    call, _ = tools_over(atlas({"hive_table": found}))
+    call, _ = tools_over(atlas({"Asset": found}))
     first = call("list_catalog_tables", catalog="hive", schema="s", limit=3)
     assert [t["name"] for t in first["tables"]] == ["hive.s.t1", "hive.s.t3"]
     assert first["next_offset"] == 3
@@ -141,7 +145,7 @@ def test_a_long_schema_is_read_by_pages_without_the_hidden_tables():
 def test_a_page_cut_to_its_bytes_starts_the_next_where_it_stopped():
     """No table is lost between two pages, a hidden one before the cut included."""
     found = [table(0, guid="-1"), *(table(n, description="d" * 180) for n in range(1, 40))]
-    call, _ = tools_over(atlas({"hive_table": found}), max_result_bytes=4096)
+    call, _ = tools_over(atlas({"Asset": found}), max_result_bytes=4096)
     names, offset = [], 0
     while offset is not None:
         out = call("list_catalog_tables", catalog="hive", schema="s", offset=offset)
@@ -178,7 +182,7 @@ def test_a_page_too_small_for_one_table_is_an_error(monkeypatch):
     """The answer of `bounded`, given as it is."""
     refused = {"error": "too large", "kind": "too_large"}
     monkeypatch.setattr(tools_module, "bounded", lambda *a: dict(refused))
-    call, _ = tools_over(atlas({"hive_table": [table(1)], "hive_column": []}))
+    call, _ = tools_over(atlas({"Asset": [table(1)], "hive_table": [table(1)]}))
     assert call("list_catalog_tables", catalog="hive", schema="s") == refused
     assert call("describe_catalog_tables", tables=["hive.s.t1"]) == refused
     assert call("get_entities", guids=[guid(1)]) == refused

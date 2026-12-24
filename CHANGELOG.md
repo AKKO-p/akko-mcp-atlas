@@ -24,6 +24,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ### Changed
 
+- `get_entity` and `get_entity_by_name` say in a `hint` that the `tables` of a `hive_db` may be a
+  part of them: when Iceberg tables hang on a relationship of their own, Atlas answers the Hive ones only.
 - `description` falls back to the comment of a Hive or Iceberg table or column, in searches and in
   entities. A search reads the missing comments together, 50 entities a request, so that an agent need not
   open each table; `get_entity` no longer repeats that comment among `attributes`.

@@ -116,7 +116,8 @@ peut utiliser.
 
 Il faut au moins l'un de `query`, `type_name`, `classification`, `term` et `database`.
 
-`database` seul liste les tables d'une base, triées par nom. Il est exact : un texte libre comme
+`database` seul liste les tables d'une base, de tous les types d'`ATLAS_TABLE_TYPES`, triées par
+nom. Il est exact : un texte libre comme
 `sales` trouve les mots des noms et des descriptions, pas les tables de la base `sales`. Avec
 `database`, `query` ne porte que sur les noms, et `term` est refusé.
 
@@ -184,6 +185,12 @@ La réponse contient `guid`, `type`, `name`, `qualified_name`, `status`, `descri
 `business_metadata`, `custom_attributes` et `cut`. Les champs vides sont omis. La relation
 `meanings` est omise (les mêmes termes que `terms`), tout comme `ddlQueries` (les instructions
 DDL qu'Atlas garde d'une table).
+
+Pour une `hive_db`, `tables` peut n'en être qu'une partie, ce que dit un `hint` : quand les tables
+Hive et Iceberg tiennent à la base par deux relations de ce nom, Atlas n'en lit qu'une.
+`list_catalog_tables`, ou `search_entities` avec `database`, les trouve toutes, par leurs noms
+qualifiés. Dans une requête DSL, `db.name` a le même trou : écrire
+`qualifiedName like "finance.*"`.
 
 ### get_entities
 

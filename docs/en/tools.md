@@ -108,7 +108,8 @@ use.
 
 At least one of `query`, `type_name`, `classification`, `term` and `database` is required.
 
-`database` alone lists the tables of a database, sorted by name. It is exact: a free text such as
+`database` alone lists the tables of a database, of every type of `ATLAS_TABLE_TYPES`, sorted by
+name. It is exact: a free text such as
 `sales` finds the words of names and descriptions, not the tables of the database `sales`. With
 `database`, `query` matches names only, and `term` is refused.
 
@@ -172,6 +173,11 @@ The answer holds `guid`, `type`, `name`, `qualified_name`, `status`, `descriptio
 `custom_attributes` and `cut`. Empty fields are left out. The relation `meanings` is left out
 (the same terms as `terms`), and so is `ddlQueries` (the DDL statements Atlas keeps of a
 table).
+
+For a `hive_db`, `tables` may be a part of them, which a `hint` says: when Hive and Iceberg tables
+hang on the database by two relationships of that name, Atlas reads one. `list_catalog_tables`, or
+`search_entities` with `database`, finds them all, by their qualified names. In a DSL query,
+`db.name` has the same gap: write `qualifiedName like "finance.*"`.
 
 ### get_entities
 

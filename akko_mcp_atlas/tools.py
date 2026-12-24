@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Callable, Literal, Optional
 
 from pydantic import Field
@@ -97,6 +97,11 @@ HINTS_GUID = {"not_found": "find the entity with search_entities and use the gui
 HINTS_SEARCH = {
     "invalid_argument": "check the type and classification names with list_types",
 }
+# A hive_db read as an entity: Atlas may read one of its two relationships named "tables".
+DATABASE_TABLES = (
+    'the "tables" of this database may be a part of them: atlas can leave the Iceberg ones out; '
+    "list them all with list_catalog_tables, or with search_entities and its database argument"
+)
 # A table without columns: never told as a fact, since Atlas may fail to answer them.
 NO_COLUMNS = (
     "atlas answered no column of this table, which does not mean it has none: try search_dsl "
@@ -382,10 +387,12 @@ class AtlasTools:
         hold nothing that closes its quotes."""
         if not isinstance(database, str) or not _DATABASE.fullmatch(database):
             raise ValueError("database must be the name of a database: letters, digits, _ and -")
-        text = check_type_name(type_name) if type_name else "hive_table"
-        if classification:
-            text += f" isa {check_type_name(classification, 'classification')}"
-        return self._names_query(f"{text} where", f"{database.lower()}.*", query, deleted)
+        isa = f" isa {check_type_name(classification, 'classification')}" if classification else ""
+        if type_name:
+            start = f"{check_type_name(type_name)}{isa} where"
+        else:
+            start = _of_types(self.settings.table_types, isa)
+        return self._names_query(start, f"{database.lower()}.*", query, deleted)
 
     def _names_query(self, start: str, pattern: str, query: str, deleted: bool = False) -> str:
         """The DSL query ``start`` of the entities whose qualified name follows ``pattern`` and
@@ -478,7 +485,8 @@ class AtlasTools:
         query: Annotated[
             str,
             _arg(
-                'an Atlas DSL query, such as: hive_table where name = "sales"; hive_column '
+                'an Atlas DSL query, such as: hive_table where qualifiedName like "sales.*" (the '
+                "tables of a database: db.name leaves the Iceberg ones out); hive_column "
                 'where qualifiedName like "sales.orders.*" select name, type; hive_table isa '
                 "PII. No limit "
                 "or offset clause: give them as arguments"
@@ -700,6 +708,8 @@ class AtlasTools:
             return self._bounded_page(
                 answer, ("columns",), (("columns", column_offset, length, "next_column_offset"),)
             )
+        if entity.get("typeName") == "hive_db":
+            answer["hint"] = DATABASE_TABLES
         note(entities=[answer["guid"]] if answer.get("guid") else [], rows=1)
         return self._answer(answer, ("columns",))
 
@@ -778,9 +788,7 @@ class AtlasTools:
                     )
                 key, pattern = "tables", f"{schema}.*@{cluster}"
                 types = self.settings.catalog_table_types.get(catalog, self.settings.table_types)
-                first = f"{types[0]} where"
-                if len(types) == 1:  # a catalog of one type: without its subtypes
-                    first += f' __typeName = "{types[0]}" and'
+                first = _of_types(types)
             else:
                 key, pattern, first = "schemas", f"*@{cluster}", "hive_db where"
             dsl = self._names_query(first, pattern, name_contains)
@@ -1611,6 +1619,13 @@ def _nearest_first(root: str, nodes: Mapping[str, Any], relations: list[Any]) ->
                 seen.add(other)
                 order.append(other)
     return order + [g for g in nodes if g not in seen]
+
+
+def _of_types(types: Sequence[str], isa: str = "") -> str:
+    """The start of a DSL query of the entities of exactly these table types, whether one of
+    them extends another or not: an Iceberg type may stand apart from ``hive_table``."""
+    names = " or ".join(f'__typeName = "{name}"' for name in types)
+    return f"Asset{isa} where ({names}) and"
 
 
 def _parts(conditions: list[str], limit: int = 2000) -> list[list[str]]:

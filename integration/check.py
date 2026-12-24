@@ -112,13 +112,34 @@ def seed_iceberg(entities: list) -> None:
                     "isContainer": False,
                     "isLegacyAttribute": True,
                 },
-            }
+            },
+            {
+                "name": "iceberg_table_db",
+                "serviceType": "hive",
+                "typeVersion": "1.0",
+                "relationshipCategory": "AGGREGATION",
+                "relationshipLabel": "__iceberg_table.db",
+                "propagateTags": "NONE",
+                "endDef1": {
+                    "type": "iceberg_table",
+                    "name": "db",
+                    "cardinality": "SINGLE",
+                    "isContainer": False,
+                    "isLegacyAttribute": True,
+                },
+                "endDef2": {
+                    "type": "hive_db",
+                    "name": "tables",
+                    "cardinality": "SET",
+                    "isContainer": True,
+                },
+            },
         ],
     }
     r = httpx.post(f"{ATLAS}/v2/types/typedefs", json=model, auth=ATLAS_ADMIN, timeout=60)
     check("seed: Atlas creates the Iceberg types", r.status_code == 200, r.text)
     table = {"typeName": "iceberg_table", "guid": "-10"}
-    database = {"typeName": "hive_db", "guid": "-1", "relationshipType": "hive_table_db"}
+    database = {"typeName": "hive_db", "guid": "-1", "relationshipType": "iceberg_table_db"}
     entities.append(
         {
             **table,
@@ -253,6 +274,7 @@ async def service_session(init, s, call) -> dict:
         "described": await call("describe_catalog_table", table="lake.it_sales.orders"),
         "iceberg": await call("describe_catalog_table", table="lake.it_sales.events"),
         "database": await call("search_entities", database="it_sales"),
+        "base": await call("get_entity_by_name", type_name="hive_db", qualified_name=DB_QN),
         "listed": await call("list_catalog_tables", catalog="lake", schema="it_sales"),
         "several": await call(
             "describe_catalog_tables",
@@ -344,6 +366,11 @@ def check_service() -> None:
         [(t.get("name"), t.get("description")) for t in got["listed"].get("tables", [])]
         == [("lake.it_sales.events", ICE_TEXT), ("lake.it_sales.orders", TABLE_TEXT)],
         got["listed"],
+    )
+    check(
+        "get_entity_by_name: a database says that its tables may be a part of them",
+        "list_catalog_tables" in got["base"].get("hint", ""),
+        got["base"],
     )
     check(
         "describe_catalog_tables: two tables with their columns, an absent one named",
