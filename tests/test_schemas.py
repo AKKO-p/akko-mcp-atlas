@@ -46,7 +46,7 @@ def _keys(node):
 
 
 def test_every_tool_is_listed_in_order(listed):
-    """The fifteen built-in tools, in the order of registration."""
+    """The eighteen built-in tools, in the order of registration."""
     assert list(listed) == list(BUILTIN_TOOLS)
 
 

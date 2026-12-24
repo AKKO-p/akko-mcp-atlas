@@ -41,8 +41,9 @@ warns in these cases, with this text:
 | Kerberos with an `http` address to another host (`service` mode) | `ATLAS_URL has an http address: Kerberos authenticates the account, but nothing authenticates Atlas or protects its answers without https` |
 | `OTEL_PYTHON_TRACER_PROVIDER` names no installed provider | `OTEL_PYTHON_TRACER_PROVIDER names no installed tracer provider (no OpenTelemetry SDK provides it here): ignored, and the server emits no span` (start and `--check` only) |
 
-When fewer than the fifteen built-in tools are exposed, the instructions also list those that
-are.
+The instructions then tell an agent how to read the catalogue in few calls
+([The tools](tools.md#the-path-an-agent-follows)) and, when fewer than the eighteen built-in tools
+are exposed, list those that are.
 
 ## Checking a configuration
 

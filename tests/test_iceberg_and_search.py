@@ -148,6 +148,25 @@ def test_a_table_without_columns_says_what_to_try(routes):
     assert "does not mean it has none" in out["hint"]
 
 
+def test_a_database_read_as_an_entity_says_its_tables_may_be_a_part():
+    """Atlas reads one of the two relationships "tables" of hive_db: a list that looks whole."""
+    entity = {"guid": TABLE, "typeName": "hive_db", "attributes": {"name": "sales"}}
+    entity["relationshipAttributes"] = {
+        "tables": [{"guid": "t-1", "typeName": "hive_table", "displayText": "orders"}]
+    }
+    doc = {"entity": entity, "referredEntities": {}}
+    mcp, _, _, _ = atlas_tools(
+        FakeAtlas({f"/v2/entity/guid/{TABLE}": doc, BY_NAME + "hive_db": doc})
+    )
+    for tool, args in (
+        ("get_entity", {"guid": TABLE}),
+        ("get_entity_by_name", {"type_name": "hive_db", "qualified_name": "sales@cm"}),
+    ):
+        out = run(mcp, tool, **args)
+        assert out["relations"]["tables"][0]["name"] == "orders"
+        assert "list_catalog_tables" in out["hint"] and "database" in out["hint"]
+
+
 def test_the_trino_names_keep_the_catalogs_that_read_the_type():
     """Two catalogs on one cluster: each table under the catalog of its type only."""
     types = '{"hive": ["hive_table"], "lake": ["iceberg_table"]}'
@@ -162,7 +181,13 @@ def test_the_trino_names_keep_the_catalogs_that_read_the_type():
     [
         (
             {"database": "Sales"},
-            'hive_table where qualifiedName like "sales[.]*" and __state = "ACTIVE" orderby name',
+            'Asset where (__typeName = "hive_table" or __typeName = "iceberg_table") and '
+            'qualifiedName like "sales[.]*" and __state = "ACTIVE" orderby name',
+        ),
+        (
+            {"database": "sales", "classification": "PII"},
+            'Asset isa PII where (__typeName = "hive_table" or __typeName = "iceberg_table") and '
+            'qualifiedName like "sales[.]*" and __state = "ACTIVE" orderby name',
         ),
         (
             {

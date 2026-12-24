@@ -37,7 +37,7 @@ Answers are bounded and cleaned, and every call leaves one audit line.
 An agent that works on a data platform needs to know what the data means: which table holds
 customers, which columns are personal data, which glossary term defines "active account", where
 a table's data comes from. Atlas holds that. This server gives an agent a small, predictable
-surface over it: fifteen tools whose descriptions a model understands, answers with hard limits,
+surface over it: eighteen tools whose descriptions a model understands, answers with hard limits,
 catalogue text treated as untrusted data, and no way to change the catalogue through it. It does
 not decide access: Atlas and Ranger decide for each user with the policies they already have,
 or, in `service` mode, for the one account you give it.
@@ -110,7 +110,7 @@ These pages describe `main`. The documentation of a release is at its tag.
 | [Compatibility](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/compatibility.md) | Atlas, Knox and Python versions, the addresses, what each mode needs |
 | [Deployment](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/deployment.md) | install and run, the transports, next to akko-mcp-trino, the container, Kubernetes |
 | [Identity](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/identity.md) | the three identity modes, Knox and token exchange, Kerberos and `doAs`, token verification |
-| [The tools](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/tools.md) | the fifteen tools, their arguments, their answers, their errors |
+| [The tools](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/tools.md) | the eighteen tools, their arguments, their answers, their errors |
 | [Configuration](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/configuration.md) | every `ATLAS_*` and `MCP_*` variable, with its default and its limits |
 | [Security](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/security.md) | what read-only covers, Atlas and Ranger first, untrusted text, verifying a release |
 | [Audit](https://github.com/AKKO-p/akko-mcp-atlas/blob/main/docs/en/audit.md) | every field of the audit line, refusals, joining a call to Atlas and Ranger |

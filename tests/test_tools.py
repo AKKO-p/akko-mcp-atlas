@@ -1,4 +1,4 @@
-"""The fifteen built-in tools against a fake Atlas: what each sends, what it answers, what it
+"""The eighteen built-in tools against a fake Atlas: what each sends, what it answers, what it
 audits, and what it refuses before Atlas is asked anything."""
 
 import hashlib
@@ -157,11 +157,11 @@ def test_the_trino_names_of_a_table_follow_the_clusters_mapping():
 
 
 def test_every_tool_is_registered_read_only_in_order_with_the_untrusted_note():
-    """Fifteen tools, the toolsets' order, each annotated read-only, idempotent, closed
+    """Eighteen tools, the toolsets' order, each annotated read-only, idempotent, closed
     world, not destructive; each description ends with the note on untrusted text."""
     mcp, _, _, _ = atlas_tools()
     assert list(mcp.tools) == list(TITLES) == list(BUILTIN_TOOLS)
-    assert len(TITLES) == 15
+    assert len(TITLES) == 18
     for name, title in TITLES.items():
         hints = mcp.annotations[name]
         assert hints.title == title

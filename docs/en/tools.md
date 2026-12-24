@@ -4,7 +4,7 @@
 
 ## Overview
 
-The server exposes fifteen tools, in seven groups (`MCP_TOOLSETS`). Every one of them reads: the
+The server exposes eighteen tools, in seven groups (`MCP_TOOLSETS`). Every one of them reads: the
 Atlas client sends nothing but `GET`, whatever the arguments.
 
 | Group | Tool | What it reads | Atlas endpoint (`/api/atlas` + ) |
@@ -12,8 +12,11 @@ Atlas client sends nothing but `GET`, whatever the arguments.
 | `search` | `search_entities` | a basic search: text, type, classification, glossary term, database, by pages | `/v2/search/basic`, or `/v2/search/dsl` with `database`; `/v2/entity/bulk` for the comments |
 | `search` | `search_dsl` | a query in Atlas's DSL, by pages | `/v2/search/dsl`, `/v2/entity/bulk` for the comments |
 | `entity` | `get_entity` | one entity by its GUID | `/v2/entity/guid/{guid}` |
+| `entity` | `get_entities` | several entities by their GUIDs | `/v2/entity/bulk` |
 | `entity` | `get_entity_by_name` | one entity by type and qualified name | `/v2/entity/uniqueAttribute/type/{type}` |
+| `entity` | `list_catalog_tables` | the tables of a Trino schema, or the schemas of a catalog, by pages | `/v2/search/dsl`, `/v2/entity/bulk` for the comments |
 | `entity` | `describe_catalog_table` | a table by its Trino name, with its columns | `/v2/entity/uniqueAttribute/type/{type}` |
+| `entity` | `describe_catalog_tables` | several tables by their Trino names, with their columns | `/v2/search/dsl`, `/v2/entity/bulk` |
 | `entity` | `get_entity_classifications` | the classifications of one entity | `/v2/entity/guid/{guid}/classifications` |
 | `entity` | `get_entity_audit` | the latest changes of one entity | `/v2/entity/{guid}/audit` |
 | `lineage` | `get_lineage` | where an entity's data comes from and goes | `/v2/lineage/{guid}` |
@@ -30,10 +33,12 @@ What every tool has in common:
 - **Few requests.** A tool sends one request to Atlas, or a few whatever the length of its answer:
   a search adds one for each 50 tables or columns that have no description, to read their
   comment, and a table whose columns Atlas left out adds the reads that find them
-  ([describe_catalog_table](#describe_catalog_table)). The audit counts them (`atlas_requests`).
+  ([describe_catalog_table](#describe_catalog_table)). The tools that read many things
+  (`list_catalog_tables`, `describe_catalog_tables`, `get_entities`) read them together, and name
+  what is left for another call. The audit counts them (`atlas_requests`).
 - **Annotations.** `readOnlyHint` true, `destructiveHint` false, `idempotentHint` true and
   `openWorldHint` false: a host may skip its confirmation.
-- **Simple schemas.** Arguments are strings, integers, booleans and enumerations, with defaults;
+- **Simple schemas.** Arguments are strings, integers, booleans, enumerations and lists of strings;
   no schema uses `anyOf`, which some models (Mistral's among them) handle badly. A count or a
   depth of `0` means the server's default.
 - **One answer, as text.** A tool answers compact JSON, once, as the text of its result, without
@@ -77,6 +82,11 @@ it come from?", takes three calls:
 2. `get_term` with the GUID of a term the column carries, for its definition;
 3. `get_lineage` with the table's GUID, direction `INPUT`, for the tables and processes upstream.
 
+To know a whole schema, two calls are enough: `list_catalog_tables` with `hive` and `finance`
+answers every table with its description, and `describe_catalog_tables` with the names of those of
+interest answers their columns. The server says so to every host, in the `instructions` of the MCP
+initialization, of the tools it exposes only; a host may pass them to its model, or not.
+
 When the agent knows no name, `search_entities` finds one (`query`, `type_name`,
 `classification`); `list_types` and `get_type` tell it which types and attributes a DSL query can
 use.
@@ -98,7 +108,8 @@ use.
 
 At least one of `query`, `type_name`, `classification`, `term` and `database` is required.
 
-`database` alone lists the tables of a database, sorted by name. It is exact: a free text such as
+`database` alone lists the tables of a database, of every type of `ATLAS_TABLE_TYPES`, sorted by
+name. It is exact: a free text such as
 `sales` finds the words of names and descriptions, not the tables of the database `sales`. With
 `database`, `query` matches names only, and `term` is refused.
 
@@ -165,6 +176,27 @@ The answer holds `guid`, `type`, `name`, `qualified_name`, `status`, `descriptio
 (the same terms as `terms`), and so is `ddlQueries` (the DDL statements Atlas keeps of a
 table).
 
+For a `hive_db`, `tables` may be a part of them, which a `hint` says: when Hive and Iceberg tables
+hang on the database by two relationships of that name, Atlas reads one. `list_catalog_tables`, or
+`search_entities` with `database`, finds them all, by their qualified names. In a DSL query,
+`db.name` has the same gap: write `qualifiedName like "finance[.]*"`.
+
+### get_entities
+
+| Argument | Type | Default | Meaning |
+|---|---|---|---|
+| `guids` | list of strings | required | the entities' GUIDs, 50 at most |
+
+```json
+{"name": "get_entities", "arguments": {"guids": ["3f6c1a52-8e0b-4b8e-9d2a-5c7e2f1b9a10", "9a1e07c4-52d1-4c0f-8a77-1be0c2d3e4f5"]}}
+```
+
+The answer lists `entities`, in the order asked, each as `get_entity` answers it, without its
+relations. Atlas refuses a whole list for one GUID it does not hold, or hides from the caller: the
+server then halves the list to find it, in 12 requests at most, and names it in `not_read`.
+`entities_left` names those to ask in another call: past the size of the answer, or not settled
+within the 12 requests. When none can be read, the answer is `not_found`.
+
 ### get_entity_by_name
 
 | Argument | Type | Default | Meaning |
@@ -177,6 +209,33 @@ table).
 ```
 
 The answer is that of `get_entity`.
+
+### list_catalog_tables
+
+| Argument | Type | Default | Meaning |
+|---|---|---|---|
+| `catalog` | string | required | the Trino catalog, one of `ATLAS_CLUSTERS` |
+| `schema` | string | `""` | the schema (the Hive database); empty, the schemas of the catalog are listed |
+| `name_contains` | string | `""` | keep the names that contain it |
+| `limit` | integer | `0` | items in the page; `0` is `MCP_SEARCH_MAX_LIMIT` |
+| `offset` | integer | `0` | where the page starts, up to `MCP_SEARCH_MAX_OFFSET` |
+
+```json
+{"name": "list_catalog_tables", "arguments": {"catalog": "hive", "schema": "finance"}}
+```
+
+The answer lists `tables` (or `schemas`), sorted by name, each with its Trino `name`, `guid`,
+`type`, `description` (or its comment), `owner`, `classifications`, `terms` and `labels`; then
+`count`, and `next_offset` when there may be more. The list is exact: the tables of this schema on
+this catalog's cluster. With `ATLAS_CATALOG_TABLE_TYPES`, it keeps the types the catalog reads. An
+empty list has a `hint`.
+
+```json
+{"catalog": "hive", "tables": [
+  {"guid": "3f6c...", "type": "hive_table", "name": "hive.finance.payments",
+   "description": "One row per card payment.", "owner": "finance-data", "classifications": ["PCI"]}],
+ "count": 1}
+```
 
 ### describe_catalog_table
 
@@ -221,6 +280,28 @@ that `ATLAS_CLUSTERS` maps to that cluster, and that reads tables of that type w
 `ATLAS_CATALOG_TABLE_TYPES` says so. It appears on every table entity of every answer
 (searches and lineage included), so that an agent can go from Atlas to a query on akko-mcp-trino
 without guessing. A column that is not `ACTIVE` is left out.
+
+### describe_catalog_tables
+
+| Argument | Type | Default | Meaning |
+|---|---|---|---|
+| `tables` | list of strings | required | the tables, as `catalog.schema.table`; or bare names, with `catalog` and `schema`; 100 at most |
+| `catalog` | string | `""` | the Trino catalog of bare names |
+| `schema` | string | `""` | the schema of bare names |
+
+```json
+{"name": "describe_catalog_tables", "arguments": {"tables": ["payments", "refunds"], "catalog": "hive", "schema": "finance"}}
+```
+
+The answer lists `tables`, in the order asked, each as `list_catalog_tables` answers it, plus its
+`columns` in their position (`name`, `type`, `description`, `classifications`, `terms`). A call
+reads 20 tables and 500 columns at most: `tables_left` names the others, to ask in the next call.
+`not_found` names the tables Atlas does not hold, or hides. A table of more than 500 columns comes
+without them, counted in `columns_cut`: `describe_catalog_table` reads it by pages, and gives the
+GUID of each column and the partition keys.
+
+The columns are found by their qualified names, whatever the relationship that ties them to their
+table, so an Iceberg table's are found as a Hive one's.
 
 ### get_entity_classifications
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "akko-mcp-atlas"
 version = "0.1.0"
-description = "Read-only MCP server for Apache Atlas: fifteen GET-only tools (search, entities, lineage, glossary, types), each request sent as the verified user (token exchange or Kerberos impersonation) or one named identity, bounded answers, one audit line per call."
+description = "Read-only MCP server for Apache Atlas: eighteen GET-only tools (search, entities, lineage, glossary, types), each request sent as the verified user (token exchange or Kerberos impersonation) or one named identity, bounded answers, one audit line per call."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

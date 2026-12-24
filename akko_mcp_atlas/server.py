@@ -76,12 +76,44 @@ def _default_mcp_factory(
     return MCPServer(name, instructions=instructions, version=__version__)
 
 
+# How an agent reads the catalogue in few calls, each line with the tool it speaks of.
+_GUIDANCE = (
+    (
+        "list_catalog_tables",
+        "To list the tables of a schema, call list_catalog_tables once: it answers their "
+        "comments, owners and classifications, so do not open each table.",
+    ),
+    (
+        "describe_catalog_tables",
+        "To read the columns of several tables, give them all to one describe_catalog_tables call.",
+    ),
+    ("get_entities", "To read several entities, give their GUIDs to one get_entities call."),
+    (
+        "search_entities",
+        "search_entities looks for words, in names and descriptions; its database argument lists "
+        "what one database holds.",
+    ),
+)
+_GUIDANCE_END = (
+    "When an answer has next_offset, ask for the next page with it. When an answer is empty or "
+    "has a hint, follow the hint once; never send the same call again."
+)
+
+
+def guidance_for(config: Config) -> str:
+    """How to read the catalogue in few calls, of the tools ``config`` exposes only; empty when
+    it exposes none of those the guidance speaks of."""
+    exposed = config.exposed_tools()
+    lines = [line for tool, line in _GUIDANCE if tool in exposed]
+    return " ".join([*lines, _GUIDANCE_END]) if lines else ""
+
+
 def instructions_for(config: Config, settings: Optional[AtlasSettings] = None) -> str:
     """What the server tells every MCP host at initialization: the warnings of its
     configuration (see ``Config.warnings``, without the name of the service account) and of
     its Atlas connection
-    (``AtlasSettings.warnings``), and the built-in tools it exposes when the administrator
-    chose fewer than all of them; nothing otherwise."""
+    (``AtlasSettings.warnings``), how to read the catalogue in few calls (``guidance_for``), and
+    the built-in tools it exposes when the administrator chose fewer than all of them."""
     parts = []
     warnings = [
         *config.warnings(for_hosts=True),
@@ -91,6 +123,9 @@ def instructions_for(config: Config, settings: Optional[AtlasSettings] = None) -
         parts.append(
             "WARNING, set by the administrator of this server: " + "; ".join(warnings) + "."
         )
+    guidance = guidance_for(config)
+    if guidance:
+        parts.append(guidance)
     if config.tools_restricted():
         parts.append(
             "The administrator of this server exposes these tools only: "

@@ -24,8 +24,11 @@ TOOLSETS: dict[str, tuple[str, ...]] = {
     "search": ("search_entities", "search_dsl"),
     "entity": (
         "get_entity",
+        "get_entities",
         "get_entity_by_name",
+        "list_catalog_tables",
         "describe_catalog_table",
+        "describe_catalog_tables",
         "get_entity_classifications",
         "get_entity_audit",
     ),

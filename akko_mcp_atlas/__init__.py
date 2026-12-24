@@ -1,6 +1,6 @@
 """akko-mcp-atlas: a read-only MCP server for Apache Atlas.
 
-Fifteen tools in seven toolsets, every request a GET, every request sent as the
+Eighteen tools in seven toolsets, every request a GET, every request sent as the
 verified caller (with a token for Atlas obtained by token exchange, or
 impersonated by the server's own Kerberos account) or, when named, as one
 configured identity; Atlas and its policy engine (Ranger) decide what that
