@@ -42,8 +42,8 @@ warns in these cases, with this text:
 | `OTEL_PYTHON_TRACER_PROVIDER` names no installed provider | `OTEL_PYTHON_TRACER_PROVIDER names no installed tracer provider (no OpenTelemetry SDK provides it here): ignored, and the server emits no span` (start and `--check` only) |
 
 The instructions then tell an agent how to read the catalogue in few calls
-([The tools](tools.md#the-path-an-agent-follows)) and, when fewer than the eighteen built-in tools
-are exposed, list those that are.
+([The tools](tools.md#the-path-an-agent-follows)) and, when one of the tools of the default choice
+is not exposed, list those that are.
 
 ## Checking a configuration
 

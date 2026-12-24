@@ -197,8 +197,8 @@ def test_the_trino_names_keep_the_catalogs_that_read_the_type():
                 "query": "*Mail",
                 "include_deleted": True,
             },
-            'hive_column isa PII where qualifiedName like "sales[.]*" and name like "*mail*" '
-            "orderby name",
+            'hive_column isa PII where qualifiedName like "sales[.]*" and '
+            '(name like "*Mail*" or name like "*mail*") orderby name',
         ),
     ],
 )

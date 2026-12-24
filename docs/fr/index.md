@@ -36,7 +36,7 @@ Ces pages décrivent `main`. La documentation d'une version se trouve à son tag
 
 | Page | Ce qu'elle couvre |
 |---|---|
-| [Les outils](tools.md) | les dix-huit outils, leurs arguments, leurs réponses, leurs bornes, leurs erreurs |
+| [Les outils](tools.md) | les dix-neuf outils, leurs arguments, leurs réponses, leurs bornes, leurs erreurs |
 | [Configuration](configuration.md) | chaque variable `ATLAS_*` et `MCP_*`, avec son défaut et ses limites |
 | [Sécurité](security.md) | ce que couvre la lecture seule, Atlas et Ranger d'abord, le texte non fiable du catalogue, les requêtes envoyées à Atlas |
 | [Audit](audit.md) | chaque champ de la ligne d'audit, les refus, le démarrage et l'arrêt, relier un appel à Atlas et à Ranger |

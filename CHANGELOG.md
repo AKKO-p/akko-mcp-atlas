@@ -14,6 +14,12 @@ Every notable change to akko-mcp-atlas is written here. The format follows
   columns at most; it names those left for the next.
 - `get_entities`: up to 50 entities by their GUIDs in one call; one that is missing or hidden does
   not hide the others.
+- `get_catalog_overview`: how many entities the catalogue holds, by type and by classification, in
+  one request.
+- `search_entities` filters by `owner`, `label` and `modified_after`, and finds what is `missing` a
+  description or an owner.
+- `get_entity` and the tools that answer as it does tell the `parameters` of a table that say its
+  format, size and last changes; the others are counted in `parameters_cut`.
 - The instructions sent to MCP hosts tell an agent how to read the catalogue in few calls, with
   the tools the server exposes.
 - `search_entities` takes `database`: the tables of a Hive database (a Trino schema), Iceberg ones
@@ -24,6 +30,8 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ### Changed
 
+- `get_relationship` is no longer exposed by default: no tool answers the GUID it needs.
+  `MCP_TOOLS=get_relationship` (chart: `server.tools`) exposes it.
 - `get_entity` and `get_entity_by_name` say in a `hint` that the `tables` of a `hive_db` may be a
   part of them: when Iceberg tables hang on a relationship of their own, Atlas answers the Hive ones only.
 - `description` falls back to the comment of a Hive or Iceberg table or column, in searches and in

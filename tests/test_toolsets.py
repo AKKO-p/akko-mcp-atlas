@@ -12,7 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from akko_mcp_atlas.config import BUILTIN_TOOLS, TOOLSETS
 from akko_mcp_atlas.server import build_server, instructions_for
 from tests.atlas_double import FakeAtlas
-from tests.tool_doubles import core_config, settings
+from tests.tool_doubles import core_config, default_tools, settings
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +36,7 @@ def _listed(mcp):
     return [tool.name for tool in anyio.run(mcp.list_tools)]
 
 
-def test_seven_groups_hold_the_eighteen_tools_once_each():
+def test_seven_groups_hold_the_nineteen_tools_once_each():
     """Every built-in tool is in one group exactly."""
     assert list(TOOLSETS) == [
         "search",
@@ -48,20 +48,29 @@ def test_seven_groups_hold_the_eighteen_tools_once_each():
         "admin",
     ]
     flat = [name for group in TOOLSETS.values() for name in group]
-    assert flat == list(BUILTIN_TOOLS) and len(set(flat)) == 18
+    assert flat == list(BUILTIN_TOOLS) and len(set(flat)) == 19
 
 
-def test_the_default_exposes_every_tool_and_says_nothing_of_them():
-    """MCP_TOOLSETS unset: every group; the hosts are told nothing of the tools."""
+def test_the_default_exposes_every_group_but_relationship_and_says_nothing_of_it():
+    """MCP_TOOLSETS unset: no tool answers the GUID get_relationship needs. The hosts are told
+    nothing of the tools, nor when it is added."""
     config = core_config()
-    assert config.exposed_tools() == list(BUILTIN_TOOLS) and not config.tools_restricted()
+    assert config.exposed_tools() == default_tools() and not config.tools_restricted()
     assert "exposes these tools" not in instructions_for(config)
-    assert _listed(_server(config)) == list(BUILTIN_TOOLS)
+    assert _listed(_server(config)) == default_tools()
+    assert set(BUILTIN_TOOLS) - set(default_tools()) == {"get_relationship"}
+    whole = core_config(tools="get_relationship")
+    assert whole.exposed_tools() == list(BUILTIN_TOOLS) and not whole.tools_restricted()
+    assert core_config(exclude_tools="get_relationship").problems() == []
 
 
 def test_groups_tools_and_exclusions_combine_in_the_servers_order():
     """Groups, plus tools, less exclusions, in the order of registration; spaces ignored."""
-    config = core_config(toolsets=" lineage , search", tools="get_type", exclude_tools="search_dsl")
+    config = core_config(
+        toolsets=" lineage , search",
+        tools="get_type",
+        exclude_tools="search_dsl,get_catalog_overview",
+    )
     assert config.exposed_tools() == ["search_entities", "get_lineage", "get_type"]
     assert config.tools_restricted() and config.problems() == []
     assert core_config(toolsets="").exposed_tools() == []

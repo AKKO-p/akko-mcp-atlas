@@ -43,8 +43,8 @@ hôte. Le serveur avertit dans ces cas, avec ce texte :
 | `OTEL_PYTHON_TRACER_PROVIDER` ne nomme aucun fournisseur installé | `OTEL_PYTHON_TRACER_PROVIDER names no installed tracer provider (no OpenTelemetry SDK provides it here): ignored, and the server emits no span` (démarrage et `--check` seulement) |
 
 Les instructions disent ensuite à un agent comment lire le catalogue en peu d'appels
-([Les outils](tools.md#le-chemin-que-suit-un-agent)) et, quand moins des dix-huit outils intégrés
-sont exposés, listent ceux qui le sont.
+([Les outils](tools.md#le-chemin-que-suit-un-agent)) et, quand un des outils du choix par défaut
+n'est pas exposé, listent ceux qui le sont.
 
 ## Vérifier une configuration
 

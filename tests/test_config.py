@@ -8,7 +8,6 @@ import os
 import pytest
 
 from akko_mcp_atlas.config import (
-    BUILTIN_TOOLS,
     DEFAULT_SHUTDOWN_TIMEOUT_SECONDS,
     JWT_ALGORITHMS,
     TOOLSETS,
@@ -21,6 +20,7 @@ from akko_mcp_atlas.config import (
     proxy_networks,
     read_flag,
 )
+from tests.tool_doubles import default_tools
 
 
 @pytest.fixture(autouse=True)
@@ -91,10 +91,10 @@ def test_seconds_or_none():
 
 
 def test_the_defaults_read_as_the_verified_caller_and_are_a_valid_configuration():
-    """jwt mode, a token required, read only, every tool; no problem, no warning."""
+    """jwt mode, a token required, read only, the default tools; no problem, no warning."""
     config = Config()
     assert config.identity_mode == "jwt" and config.auth_required and config.read_only
-    assert config.exposed_tools() == list(BUILTIN_TOOLS) and not config.tools_restricted()
+    assert config.exposed_tools() == default_tools() and not config.tools_restricted()
     assert config.problems() == [] and config.warnings() == []
     assert config.client_claims() == ("azp", "client_id")
     assert config.scope_claims() == ("scope",)

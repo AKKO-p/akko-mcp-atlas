@@ -69,7 +69,7 @@ app.kubernetes.io/component: server
 {{/* The built-in tools by group, as the server has them (TOOLSETS of config.py). */}}
 {{- define "mcp-atlas.toolsets" -}}
 {{- toJson (dict
-  "search" (list "search_entities" "search_dsl")
+  "search" (list "search_entities" "search_dsl" "get_catalog_overview")
   "entity" (list "get_entity" "get_entities" "get_entity_by_name" "list_catalog_tables" "describe_catalog_table" "describe_catalog_tables" "get_entity_classifications" "get_entity_audit")
   "lineage" (list "get_lineage")
   "glossary" (list "list_glossaries" "get_glossary" "get_term")
@@ -83,11 +83,12 @@ app.kubernetes.io/component: server
 {{- toJson (list "search" "entity" "lineage" "glossary" "types" "relationship" "admin") }}
 {{- end }}
 
-{{/* The built-in tools the values expose, in the server's order, as a JSON list. */}}
+{{/* The built-in tools the values expose, in the server's order, as a JSON list: every group but
+"relationship" when none is chosen (DEFAULT_TOOLSETS of config.py). */}}
 {{- define "mcp-atlas.exposedTools" -}}
 {{- $sets := include "mcp-atlas.toolsets" . | fromJson }}
 {{- $order := include "mcp-atlas.toolsetOrder" . | fromJsonArray }}
-{{- $groups := ternary $order (.Values.server.toolsets | default list) (kindIs "invalid" .Values.server.toolsets) }}
+{{- $groups := ternary (without $order "relationship") (.Values.server.toolsets | default list) (kindIs "invalid" .Values.server.toolsets) }}
 {{- $chosen := list }}
 {{- range $groups }}{{- $chosen = concat $chosen (get $sets . | default list) }}{{- end }}
 {{- $chosen = concat $chosen .Values.server.tools }}

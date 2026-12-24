@@ -21,7 +21,7 @@ from .audit import DEFAULT_AUDIT_MAX_NAMES, DEFAULT_REFUSALS_PER_MINUTE
 # The built-in tools by group (MCP_TOOLSETS), in the order the server registers them. Every
 # one of them reads; none writes.
 TOOLSETS: dict[str, tuple[str, ...]] = {
-    "search": ("search_entities", "search_dsl"),
+    "search": ("search_entities", "search_dsl", "get_catalog_overview"),
     "entity": (
         "get_entity",
         "get_entities",
@@ -39,6 +39,9 @@ TOOLSETS: dict[str, tuple[str, ...]] = {
     "admin": ("get_server_info",),
 }
 BUILTIN_TOOLS: tuple[str, ...] = tuple(name for group in TOOLSETS.values() for name in group)
+# The groups exposed when MCP_TOOLSETS is unset. No tool answers the GUID of a relationship, so
+# get_relationship serves only an agent that has one from elsewhere.
+DEFAULT_TOOLSETS: tuple[str, ...] = tuple(group for group in TOOLSETS if group != "relationship")
 
 # How the server reaches Atlas for a caller (ATLAS_IDENTITY_MODE).
 JWT, IMPERSONATION, SERVICE = "jwt", "impersonation", "service"
@@ -228,7 +231,7 @@ class Config:
     request_body_seconds: float = DEFAULT_REQUEST_BODY_SECONDS
     # Tools another package adds (entry point group `akko_mcp_atlas.tools`).
     tool_plugins: str = ""
-    # The built-in tools exposed: the groups of MCP_TOOLSETS (None: every group), plus
+    # The built-in tools exposed: the groups of MCP_TOOLSETS (None: DEFAULT_TOOLSETS), plus
     # MCP_TOOLS, minus MCP_EXCLUDE_TOOLS.
     toolsets: Optional[str] = None
     tools: str = ""
@@ -313,17 +316,18 @@ class Config:
 
     def exposed_tools(self) -> list[str]:
         """The built-in tools this server exposes, in the order it registers them: the groups
-        of ``MCP_TOOLSETS`` (every group when it is unset), the tools ``MCP_TOOLS`` adds, less
-        those ``MCP_EXCLUDE_TOOLS`` names."""
-        groups = list(TOOLSETS) if self.toolsets is None else names_of(self.toolsets)
+        of ``MCP_TOOLSETS`` (``DEFAULT_TOOLSETS`` when it is unset), the tools ``MCP_TOOLS``
+        adds, less those ``MCP_EXCLUDE_TOOLS`` names."""
+        groups = list(DEFAULT_TOOLSETS) if self.toolsets is None else names_of(self.toolsets)
         chosen = {tool for group in groups for tool in TOOLSETS.get(group, ())}
         chosen |= set(names_of(self.tools))
         chosen -= set(names_of(self.exclude_tools))
         return [tool for tool in BUILTIN_TOOLS if tool in chosen]
 
     def tools_restricted(self) -> bool:
-        """Whether the built-in tools exposed are fewer than all of them."""
-        return len(self.exposed_tools()) < len(BUILTIN_TOOLS)
+        """Whether one of the tools exposed by default is not."""
+        default = {tool for group in DEFAULT_TOOLSETS for tool in TOOLSETS[group]}
+        return not default <= set(self.exposed_tools())
 
     def _tool_problems(self) -> list[str]:
         found = []

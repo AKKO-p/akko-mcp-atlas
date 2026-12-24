@@ -15,7 +15,7 @@ from akko_mcp_atlas.atlas.identity import CallIdentity
 from akko_mcp_atlas.atlas.settings import read_settings
 from akko_mcp_atlas.audit import InMemoryAudit, reset_current_request_id, set_current_request_id
 from akko_mcp_atlas.auth import Principal
-from akko_mcp_atlas.config import Config
+from akko_mcp_atlas.config import DEFAULT_TOOLSETS, TOOLSETS, Config
 from akko_mcp_atlas.identity import reset_current_principal, set_current_principal
 from akko_mcp_atlas.tooling import Registrar, _error_of
 from akko_mcp_atlas.tools import AtlasTools, register_tools
@@ -82,6 +82,15 @@ class FakeMCP:
             return fn
 
         return deco
+
+    def remove_tool(self, name):
+        for held in (self.tools, self.annotations, self.docs):
+            del held[name]
+
+
+def default_tools() -> list[str]:
+    """The tools a server exposes when nothing is chosen, in order."""
+    return [tool for group in DEFAULT_TOOLSETS for tool in TOOLSETS[group]]
 
 
 def core_config(**over) -> Config:
