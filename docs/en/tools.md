@@ -102,7 +102,7 @@ use.
 | `query` | string | `""` | free text matched against names and descriptions (`customer`, `sales_*`), at most `MCP_QUERY_MAX_CHARS` |
 | `type_name` | string | `""` | an entity type, subtypes included: `hive_table`, `hive_column`, `hive_db`, `iceberg_table`, `kafka_topic`... |
 | `classification` | string | `""` | a classification, such as `PII` |
-| `term` | string | `""` | a glossary term, as `term@glossary` |
+| `term` | string | `""` | a glossary term, as `term@glossary`, or its name alone in every glossary: exact, in its case |
 | `limit` | integer | `0` | entities in the page, up to `MCP_SEARCH_MAX_LIMIT`; `0` is `MCP_SEARCH_LIMIT` |
 | `offset` | integer | `0` | where the page starts, up to `MCP_SEARCH_MAX_OFFSET` |
 | `include_deleted` | boolean | `false` | also return deleted entities |
@@ -117,8 +117,13 @@ At least one filter is required, and an entity meets all those given.
 `database` alone lists the tables of a database, of every type of `ATLAS_TABLE_TYPES`, sorted by
 name. It is exact: a free text such as
 `sales` finds the words of names and descriptions, not the tables of the database `sales`. With
-`database`, `owner`, `label`, `modified_after` or `missing`, `query` matches names only, and `term`
-is refused.
+`term`, `database`, `owner`, `label`, `modified_after` or `missing`, `query` matches names only.
+
+`term` finds the entities the term is assigned to, of every type unless `type_name` says
+otherwise. One that finds nothing says so in a `hint`: Atlas does not tell a term without entities
+from one it does not hold. Atlas 2.1 fails on `term` and `modified_after` together: the answer is
+`unavailable`, with a `hint` to leave the date out. Atlas ignores an apostrophe in what it
+compares: in `term`, `owner` and `query`, the server asks it as any one character.
 
 Atlas cannot tell what is missing: with `missing`, the server reads the entities by pages, 500 a call at most, and checks each. The page
 may then be short, or empty, and still have a `next_offset`, which counts the entities read: the
@@ -163,7 +168,8 @@ names (`list_types`, `get_type`). A query Atlas parses and fails to run (some us
 condition on a map attribute) answers `unavailable` with a `hint`: write it otherwise, sending it
 again fails again. In a `like` pattern, only `*` and `?` are
 wildcards: Atlas reads a dot as any character, so that `finance.*` would also find `finance2` and
-`finance_old`, and the server sends `finance[.]*` in its place. The columns of a table are best asked by their qualified name, as above:
+`finance_old`, and the server sends `finance[.]*` in its place. A percent sign
+stays a percent sign: Atlas would decode it, and the server encodes it. The columns of a table are best asked by their qualified name, as above:
 `table.name` finds no column of an Iceberg table on some Atlas. A `limit` or `offset` clause outside quotes is refused
 (`invalid_argument`) before Atlas is asked: the page is given by the arguments, so that
 `next_offset` stays true. The DSL reads only: Atlas has no DSL statement that writes.
@@ -190,6 +196,10 @@ classifications, include what the caller may not open. Leave the tool out
 (`MCP_EXCLUDE_TOOLS=get_catalog_overview`) where that is too much. To count what one database
 holds, end a DSL query with `select count()`:
 `hive_table where qualifiedName like "finance[.]*" select count()`.
+
+Atlas leaves out of its counts the types the account may not read (`type-read`, in Ranger or in
+Atlas's own policy). When it leaves them all out, the tool answers `not_found` and says so, never a
+catalogue of zero entity; `list_types` says it in a `hint`.
 
 ## entity
 
