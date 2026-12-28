@@ -336,7 +336,7 @@ def test_a_search_answers_the_comments_of_tables_and_columns():
         header("g1", "hive_column", "s.t.c@cm", "c"),
     ]
     found, fake = search([*headers, told, *others], bulk)
-    assert [e.get("description") for e in found] == ["Orders", "Who buys", "Told", None, None]
+    assert [e.get("description") for e in found] == ["Orders", "Who buys", "Told", None]
     assert len(fake.requests) == 2
     assert fake.last().url.params.get_list("guid") == ["g0", "g1"]
     assert fake.last().url.params["ignoreRelationships"] == "true"

@@ -42,6 +42,11 @@ l'appelant ; en `service`, un compte. Faites que cela tienne de bout en bout :
   d'Atlas nomme ce compte : ne l'utilisez que lorsque tous les appelants peuvent lire la même
   chose.
 
+Atlas et Ranger laissent deux trous dans une recherche, que le serveur ferme : le nom d'une entité que
+l'appelant n'a pas le droit de lire, et les lignes d'un `select` DSL, qu'ils ne filtrent pas. Une telle
+entité ou ligne est écartée, et comptée. Un compte (`get_catalog_overview`, `select count()`,
+`approximate_count`) les inclut encore, et un lignage les nomme encore.
+
 ## Le texte du catalogue n'est pas fiable
 
 Une description, une définition, les exemples d'un terme ou les détails d'un événement d'audit
