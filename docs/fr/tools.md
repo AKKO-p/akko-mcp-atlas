@@ -110,7 +110,7 @@ peut utiliser.
 | `query` | chaîne | `""` | texte libre comparé aux noms et aux descriptions (`customer`, `sales_*`), au plus `MCP_QUERY_MAX_CHARS` |
 | `type_name` | chaîne | `""` | un type d'entité, sous-types compris : `hive_table`, `hive_column`, `hive_db`, `iceberg_table`, `kafka_topic`... |
 | `classification` | chaîne | `""` | une classification, comme `PII` |
-| `term` | chaîne | `""` | un terme de glossaire, sous la forme `terme@glossaire` |
+| `term` | chaîne | `""` | un terme de glossaire, sous la forme `terme@glossaire`, ou son nom seul dans tous les glossaires : exact, dans sa casse |
 | `limit` | entier | `0` | entités de la page, jusqu'à `MCP_SEARCH_MAX_LIMIT` ; `0` vaut `MCP_SEARCH_LIMIT` |
 | `offset` | entier | `0` | où commence la page, jusqu'à `MCP_SEARCH_MAX_OFFSET` |
 | `include_deleted` | booléen | `false` | renvoyer aussi les entités supprimées |
@@ -125,8 +125,15 @@ Il faut au moins un filtre, et une entité répond à tous ceux donnés.
 `database` seul liste les tables d'une base, de tous les types d'`ATLAS_TABLE_TYPES`, triées par
 nom. Il est exact : un texte libre comme
 `sales` trouve les mots des noms et des descriptions, pas les tables de la base `sales`. Avec
-`database`, `owner`, `label`, `modified_after` ou `missing`, `query` ne porte que sur les noms, et
-`term` est refusé.
+`term`, `database`, `owner`, `label`, `modified_after` ou `missing`, `query` ne porte que sur les
+noms.
+
+`term` trouve les entités auxquelles le terme est affecté, de tous les types sauf si `type_name`
+dit autre chose. Un terme qui ne trouve rien le dit dans un `hint` : Atlas ne distingue pas un terme
+sans entité d'un terme qu'il ne connaît pas. Atlas 2.1 échoue sur `term` et `modified_after`
+ensemble : la réponse est `unavailable`, avec un `hint` pour retirer la date. Atlas ignore une
+apostrophe dans ce qu'il compare : dans `term`, `owner` et `query`, le serveur la demande comme un
+caractère quelconque.
 
 Atlas ne sait pas dire ce qui manque : avec `missing`, le serveur lit les entités par pages, 500 par appel au plus, et vérifie
 chacune. La page peut alors être courte, ou vide, et avoir quand même un `next_offset`, qui compte
@@ -172,7 +179,8 @@ vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une requ�
 sans parvenir à l'exécuter (certains `not`, une condition sur un attribut dictionnaire) répond
 `unavailable` avec un `hint` : il faut l'écrire autrement, la renvoyer échoue encore. Dans un motif `like`, seuls `*` et `?` sont des
 jokers : Atlas lit un point comme n'importe quel caractère, si bien que `finance.*` trouverait aussi
-`finance2` et `finance_old`, et le serveur envoie `finance[.]*` à sa place. Mieux vaut
+`finance2` et `finance_old`, et le serveur envoie `finance[.]*` à sa place. Un signe pour cent
+reste un signe pour cent : Atlas le décoderait, et le serveur l'encode. Mieux vaut
 demander les colonnes d'une table par leur nom qualifié, comme ci-dessus : sur certains Atlas,
 `table.name` ne trouve aucune colonne d'une table Iceberg. Une clause `limit` ou
 `offset` hors des guillemets est refusée (`invalid_argument`) avant qu'Atlas ne soit
@@ -202,6 +210,10 @@ et des classifications, comprennent ce que l'appelant ne peut pas ouvrir. Retire
 (`MCP_EXCLUDE_TOOLS=get_catalog_overview`) là où c'est trop. Pour compter ce que contient une
 base, terminer une requête DSL par `select count()` :
 `hive_table where qualifiedName like "finance[.]*" select count()`.
+
+Atlas laisse hors de ses décomptes les types que le compte ne peut pas lire (`type-read`, dans
+Ranger ou dans la politique propre à Atlas). Quand il les laisse tous de côté, l'outil répond
+`not_found` et le dit, jamais un catalogue de zéro entité ; `list_types` le dit dans un `hint`.
 
 ## entity
 

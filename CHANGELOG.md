@@ -47,6 +47,15 @@ that were missing, and filters its searches. Nineteen tools, eighteen of them ex
 
 ### Fixed
 
+- `term` of `search_entities` filtered nothing: Atlas ignores it in a basic search sent by `GET`, and
+  every entity of the type came back, or an error without a type. It is now read by the
+  assignments of the term, on Atlas 2.1 and 2.3, and goes with every other filter.
+- An account without the right to read the type definitions lost the columns of an Iceberg table
+  in `describe_catalog_table`, `get_entity` and `get_entity_by_name`: they are found by their names.
+  `get_catalog_overview` told it a catalogue of zero entity: it now says what is missing, and
+  `list_types` too.
+- An `owner` or a `query` with an apostrophe found nothing beside the other filters, since Atlas drops
+  it from what it compares; a percent sign in a DSL query failed.
 - The columns of an Iceberg table were missing, without a word, from `describe_catalog_table`,
   `get_entity` and `get_entity_by_name` when its type extends `hive_table`: such a type defines
   `columns` twice, and Atlas read the inherited relationship. The server reads the type's own; a

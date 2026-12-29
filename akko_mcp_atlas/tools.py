@@ -21,6 +21,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Callable, Literal, Optional
+from urllib.parse import quote
 
 from pydantic import Field
 
@@ -93,6 +94,8 @@ _SCANNED = 500
 _LABEL = re.compile(r"[A-Za-z0-9_-]{1,50}")
 # What a name must not hold to stay one name inside the quotes of a DSL query.
 _DSL_SPECIAL = re.compile(r"[\"'\\*?]")
+# What a value asked as a pattern cannot say as itself.
+_NOT_PLAIN = re.compile(r"['*?\[\]^]")
 _COLUMN_ATTRIBUTES = ("type", "comment", "description", "position")
 # How long the answers that change only with the model of the catalogue (its type
 # definitions, Atlas's version) are kept, and how many: each by the user Atlas saw, since
@@ -117,6 +120,24 @@ DATABASE_TABLES = (
 NO_COLUMNS = (
     "atlas answered no column of this table, which does not mean it has none: try search_dsl "
     'with hive_column where qualifiedName like "schema[.]table[.]*"'
+)
+# A search by a term that finds nothing: Atlas does not say whether the term exists.
+TERM_EMPTY = (
+    "no entity matched: check the term's exact name, in its case, with list_glossaries and "
+    "get_glossary, or try fewer filters"
+)
+# Atlas counts by type, and leaves out the types the account may not read: all of them, at times.
+NO_COUNT = (
+    "atlas counted no entity: its catalogue is empty, or this account may not read the type "
+    "definitions; count with search_dsl, such as hive_table select count()"
+)
+NO_TYPES = (
+    "atlas answered no type of this category: this account may not have the right to read them"
+)
+# Atlas 2.1 fails to compare a date once a query goes through a relationship.
+TERM_DATE = (
+    "atlas may not take term and modified_after together (Atlas 2.1): ask again without "
+    "modified_after"
 )
 DSL_FAILED = (
     "atlas read this DSL query and failed to run it; do not send it again: write it without "
@@ -232,8 +253,9 @@ class AtlasTools:
         return await self.client.get(path, params, credentials=credentials)
 
     async def _dsl(self, query: str, limit: int, offset: int) -> Any:
-        """The answer of a DSL query, the dots of its patterns read as dots (`_literal`)."""
-        params = {"query": _literal(query), "limit": limit, "offset": offset}
+        """The answer of a DSL query, the dots of its patterns read as dots (`_literal`), its
+        percent signs as percent signs (`_encoded`)."""
+        params = {"query": _encoded(_literal(query)), "limit": limit, "offset": offset}
         return await self._get("/v2/search/dsl", params)
 
     async def _get_model(self, path: str, params: Optional[Mapping[str, Any]] = None) -> Any:
@@ -337,7 +359,13 @@ class AtlasTools:
             str, _arg("an entity type, such as hive_table, hive_column, kafka_topic (subtypes too)")
         ] = "",
         classification: Annotated[str, _arg("a classification, such as PII")] = "",
-        term: Annotated[str, _arg("a glossary term, as term@glossary")] = "",
+        term: Annotated[
+            str,
+            _arg(
+                "keep the entities assigned this glossary term, as term@glossary or its name "
+                "alone: exact, in its case"
+            ),
+        ] = "",
         limit: Annotated[int, _arg(LIMIT, minimum=0)] = 0,
         offset: Annotated[int, _arg(OFFSET, minimum=0)] = 0,
         include_deleted: Annotated[bool, _arg("include deleted entities")] = False,
@@ -369,9 +397,9 @@ class AtlasTools:
     ) -> str:
         """Find entities (tables, columns, databases, processes...) in the Atlas catalogue.
 
-        Give one or more of these filters; an entity must meet them all. With database, owner,
-        label, modified_after or missing, query matches names only and term is refused. To list
-        the tables of a database, give database alone. Answers "entities",
+        Give one or more of these filters; an entity must meet them all. With term, database,
+        owner, label, modified_after or missing, query matches names only. To list the tables of
+        a database, give database alone. Answers "entities",
         each with guid, type, name, qualified_name, a short description, owner,
         classifications, terms and, for a table, trino_names; "count" (the entities served),
         "next_offset" (where the next page starts) when there may be more, and
@@ -380,23 +408,18 @@ class AtlasTools:
         try:
             if missing not in ("none", "description", "owner"):
                 raise ValueError("missing must be description or owner")
-            exact = bool(database or owner or label or modified_after or missing != "none")
-            if not (query or type_name or classification or term or exact):
+            exact = bool(term or database or owner or label or modified_after or missing != "none")
+            if not (query or type_name or classification or exact):
                 raise ValueError(
                     "give a query, a type_name, a classification, a term, a database, an owner, "
                     "a label, modified_after or missing"
                 )
             if exact:
-                if term:
-                    raise ValueError(
-                        "give a term, or one of database, owner, label, modified_after and "
-                        "missing, not both"
-                    )
                 size, start = self._limit(limit), self._offset(offset)
                 tables = bool(database) or missing != "none"
                 dsl = self._filtered_query(
                     self._types_query(type_name, classification, tables),
-                    self._conditions(database, owner, label, modified_after),
+                    self._conditions(term, database, owner, label, modified_after),
                     query,
                     include_deleted,
                     latest=bool(modified_after),
@@ -405,7 +428,7 @@ class AtlasTools:
                 if missing != "none":
                     return await self._scan(dsl, size, start, missing)
                 doc = await self._dsl(dsl, size, start)
-                return await self._search_answer(doc, size, start)
+                return await self._search_answer(doc, size, start, TERM_EMPTY if term else "")
             params: dict[str, Any] = {
                 "limit": self._limit(limit),
                 "offset": self._offset(offset),
@@ -418,11 +441,12 @@ class AtlasTools:
                 params["typeName"] = check_type_name(type_name)
             if classification:
                 params["classification"] = check_type_name(classification, "classification")
-            if term:
-                params["termName"] = check_text(term, "term", MAX_NAME_CHARS)
             note(query="\n".join(f"{k}={v}" for k, v in params.items()))
             doc = await self._get("/v2/search/basic", params)
             return await self._search_answer(doc, params["limit"], params["offset"])
+        except AtlasFailed as exc:
+            both = bool(term and modified_after)
+            return error_answer(exc, {"unavailable": TERM_DATE} if both else HINTS_SEARCH)
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc, HINTS_SEARCH)
 
@@ -435,12 +459,20 @@ class AtlasTools:
         return _of_types(self.settings.table_types, isa) if tables else f"Asset{isa} where"
 
     @staticmethod
-    def _conditions(database: str, owner: str, label: str, modified_after: str) -> list[str]:
+    def _conditions(
+        term: str, database: str, owner: str, label: str, modified_after: str
+    ) -> list[str]:
         """The DSL conditions of the filters given. Every value is checked to hold nothing that
         closes its quotes. A database is found by the qualified names: exact, where a free text
         also matches the texts that quote it. Atlas holds the labels of an entity in one
-        text, ``|gold|finance|``."""
+        text, ``|gold|finance|``. A term is read through the relationship that assigns it: the
+        basic search takes one in a POST only, and ``hasTerm`` came with Atlas 2.2."""
         found = []
+        if term:
+            name = check_text(term, "term", MAX_NAME_CHARS).strip()
+            if '"' in name or "\\" in name:
+                raise ValueError("term must hold no quote and no backslash")
+            found.append(f"meanings.{'qualifiedName' if '@' in name else 'name'} {_equals(name)}")
         if database:
             if not isinstance(database, str) or not _DATABASE.fullmatch(database):
                 raise ValueError(
@@ -451,7 +483,7 @@ class AtlasTools:
             check_text(owner, "owner", MAX_NAME_CHARS)
             if '"' in owner or "\\" in owner:
                 raise ValueError("owner must hold no quote and no backslash")
-            found.append(f'owner = "{owner}"')
+            found.append(f"owner {_equals(owner)}")
         if label:
             if not isinstance(label, str) or not _LABEL.fullmatch(label):
                 raise ValueError("label must be 1 to 50 letters, digits, _ and -")
@@ -477,6 +509,7 @@ class AtlasTools:
             if '"' in query or "\\" in query:
                 raise ValueError("query must hold no quote and no backslash with these filters")
             text = query.strip().strip("*")
+            text = text.replace("'", "?")  # Atlas drops an apostrophe from what it compares
             names = [f'name like "*{t}*"' for t in dict.fromkeys((text, text.lower()))]
             wanted.append(names[0] if len(names) == 1 else f"({' or '.join(names)})")
         if not deleted:
@@ -593,7 +626,8 @@ class AtlasTools:
             found.update((str(e.get("guid")), _mapping(e.get("attributes"))) for e in entities)
         return found
 
-    async def _search_answer(self, doc: Any, limit: int, offset: int) -> str:
+    async def _search_answer(self, doc: Any, limit: int, offset: int, empty: str = "") -> str:
+        """The answer of a search; ``empty``, the hint when it found nothing, if not the usual."""
         doc = doc if isinstance(doc, Mapping) else {}
         headers = [h for h in _list(doc.get("entities")) if isinstance(h, Mapping)][:limit]
         items = [self.shaper.header(h) for h in await self._with_comments(headers)]
@@ -613,7 +647,7 @@ class AtlasTools:
             if approximate > offset + len(answer[key]) and answer[key]:
                 answer["next_offset"] = offset + limit
         if not answer[key] and not offset:
-            answer["hint"] = (
+            answer["hint"] = empty or (
                 "nothing matched: try fewer filters, a wildcard (sales*), another type_name "
                 "(list_types), or database to list the tables of a database"
             )
@@ -669,7 +703,8 @@ class AtlasTools:
     async def get_catalog_overview(self) -> str:
         """How much the catalogue holds, in one call: "entities" (all of them), "tables" and
         "types" (how many of each type), "classifications" (how many entities carry each),
-        and "as_of", when Atlas counted them. The counts are of the whole catalogue, whoever asks.
+        and "as_of", when Atlas counted them. The counts are of the whole catalogue, whoever
+        asks, for the types the caller may read.
         To count what one database holds, use search_dsl with select count()."""
         try:
             doc = await self._get_model("/admin/metrics")
@@ -678,6 +713,8 @@ class AtlasTools:
             if "entityActive" not in entity:
                 raise AtlasNotFound("atlas answered no count of its entities")
             types = self._counts(entity.get("entityActive"))
+            if not types:  # never told as an empty catalogue: Atlas leaves out the types it hides
+                raise AtlasNotFound(NO_COUNT)
             answer: dict[str, Any] = {
                 "as_of": iso_time(_mapping(data.get("general")).get("collectionTime")),
                 "entities": sum(types.values()),
@@ -792,50 +829,73 @@ class AtlasTools:
         define ``columns`` by two relationships, its own and the one it inherits (an
         ``iceberg_table`` that extends ``hive_table``): Atlas then reads one of them, and
         answers an empty list when the columns hang on the other. Each is read by its label;
-        a read that fails leaves ``doc`` as it is."""
+        when the caller may not read the types that name them, the columns of a table are found
+        by their qualified names. A read that fails leaves ``doc`` as it is."""
         entity = _mapping(_mapping(doc).get("entity"))
         relations = _mapping(entity.get("relationshipAttributes"))
         guid, type_name = entity.get("guid"), entity.get("typeName")
         if relations.get("columns") != [] or not isinstance(guid, str):
             return doc
         try:
-            definition = await self._get_model(
-                f"/v2/types/typedef/name/{segment(check_type_name(type_name))}"
-            )
-            names = [
-                a["relationshipTypeName"]
-                for a in _list(_mapping(definition).get("relationshipAttributeDefs"))
-                if isinstance(a, Mapping)
-                and a.get("name") == "columns"
-                and isinstance(a.get("relationshipTypeName"), str)
-            ]
-            if len(names) < 2:
-                return doc
-            # The type's own relationship first: the inherited one is the one Atlas read.
-            names.sort(key=lambda name: not name.startswith(str(type_name)))
-            for name in names:
-                relationship = _mapping(
-                    await self._get_model(f"/v2/types/typedef/name/{segment(name)}")
-                )
-                label = relationship.get("relationshipLabel") or f"r:{name}"
-                found = await self._related(guid, str(label))
-                if found:
-                    refs = [
-                        {k: h.get(k) for k in ("guid", "typeName", "displayText")} for h in found
-                    ]
-                    return {
-                        "entity": {
-                            **entity,
-                            "relationshipAttributes": {**relations, "columns": refs},
-                        },
-                        "referredEntities": {
-                            **_mapping(_mapping(doc).get("referredEntities")),
-                            **{h["guid"]: h for h in found},
-                        },
-                    }
+            try:
+                found = await self._columns_by_type(guid, check_type_name(type_name))
+            except AtlasRefused:
+                found = await self._columns_by_name(entity)
         except (AtlasError, ValueError):
-            pass
-        return doc
+            return doc
+        if not found:
+            return doc
+        refs = [{k: h.get(k) for k in ("guid", "typeName", "displayText")} for h in found]
+        return {
+            "entity": {**entity, "relationshipAttributes": {**relations, "columns": refs}},
+            "referredEntities": {
+                **_mapping(_mapping(doc).get("referredEntities")),
+                **{h["guid"]: h for h in found},
+            },
+        }
+
+    async def _columns_by_type(self, guid: str, type_name: str) -> list[Mapping[str, Any]]:
+        """The columns of the table ``guid`` by the relationships its type names ``columns``,
+        when it has two of them; none otherwise."""
+        definition = await self._get_model(f"/v2/types/typedef/name/{segment(type_name)}")
+        names = [
+            a["relationshipTypeName"]
+            for a in _list(_mapping(definition).get("relationshipAttributeDefs"))
+            if isinstance(a, Mapping)
+            and a.get("name") == "columns"
+            and isinstance(a.get("relationshipTypeName"), str)
+        ]
+        if len(names) < 2:
+            return []
+        # The type's own relationship first: the inherited one is the one Atlas read.
+        names.sort(key=lambda name: not name.startswith(type_name))
+        for name in names:
+            relationship = _mapping(
+                await self._get_model(f"/v2/types/typedef/name/{segment(name)}")
+            )
+            label = relationship.get("relationshipLabel") or f"r:{name}"
+            found = await self._related(guid, str(label))
+            if found:
+                return found
+        return []
+
+    async def _columns_by_name(self, entity: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        """The columns of a table by their qualified names, which no type definition is needed
+        for; none for another entity, nor for a table wider than ``_COLUMNS_READ``, whose
+        columns would take too many requests."""
+        name = _mapping(entity.get("attributes")).get("qualifiedName")
+        if (
+            entity.get("typeName") not in self.settings.table_types
+            or not isinstance(name, str)
+            or "@" not in name
+            or _DSL_SPECIAL.search(name)
+        ):
+            return []
+        headers = (await self._columns_of({name: entity})).get(name, [])
+        if len(headers) > _COLUMNS_READ:
+            return []
+        read = await self._attributes([h["guid"] for h in headers])
+        return [{**h, "attributes": read.get(h["guid"], h.get("attributes"))} for h in headers]
 
     async def _related(self, guid: str, label: str) -> list[Mapping[str, Any]]:
         """The headers of the active entities joined to ``guid`` by the relationship
@@ -888,6 +948,11 @@ class AtlasTools:
             )
         if entity.get("typeName") == "hive_db":
             answer["hint"] = DATABASE_TABLES
+        elif (
+            entity.get("typeName") in self.settings.table_types
+            and _mapping(entity.get("relationshipAttributes")).get("columns") == []
+        ):
+            answer["hint"] = NO_COLUMNS
         note(entities=[answer["guid"]] if answer.get("guid") else [], rows=1)
         return self._answer(answer, ("columns",))
 
@@ -1596,6 +1661,8 @@ class AtlasTools:
                 answer["truncated"], answer["truncated_reason"] = True, "limit"
                 if not name_contains:
                     answer["hint"] = "name_contains narrows the list to the names you look for"
+            if doc == []:
+                answer["hint"] = NO_TYPES
             note(rows=len(answer["types"]), truncated="types_cut" in answer)
             return self._bounded_page(
                 answer, ("types",), (("types", offset, length, "next_offset"),)
@@ -1793,6 +1860,24 @@ def _literal(dsl: str) -> str:
         return like + _DSL_REGEX.sub(lambda m: m.group(1) or f"[{m.group(2)}]", quoted)
 
     return _DSL_LIKE.sub(pattern, dsl)
+
+
+def _encoded(dsl: str) -> str:
+    """``dsl`` as Atlas reads it once decoded: it decodes a DSL query a second time, and fails on
+    a bare percent sign. The accents of such a query are encoded with it, since the decoder of
+    some versions cuts them to one byte; any other query is sent as it is."""
+    if "%" not in dsl:
+        return dsl
+    return "".join(c if c.isascii() and c != "%" else quote(c, safe="") for c in dsl)
+
+
+def _equals(value: str) -> str:
+    """The DSL comparison to ``value``, which holds no double quote and no backslash. Atlas drops
+    the apostrophes of a value it compares, and ``d'affaires`` would equal nothing: such a value
+    is asked as a pattern, any one character where it holds an apostrophe or a wildcard."""
+    if "'" in value:
+        return f'like "{_NOT_PLAIN.sub("?", value)}"'
+    return f'= "{value}"'
 
 
 def _nearest_first(root: str, nodes: Mapping[str, Any], relations: list[Any]) -> list[str]:

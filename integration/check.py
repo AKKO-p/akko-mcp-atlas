@@ -53,6 +53,8 @@ DEFAULT_TOOLS = {
 DB_QN, TABLE_QN = "it_sales@primary", "it_sales.orders@primary"
 NO_GUID = "00000000-0000-4000-8000-000000000000"
 ICE_QN, ICE_TEXT = "it_sales.events@primary", "Events of the integration run"
+GLOSSARY = "Integration"
+TERM = "Chiffre d'affaires"  # an apostrophe, which Atlas drops from what it compares
 TABLE_TEXT = "Purchase orders of the integration run"
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -164,6 +166,24 @@ def seed_iceberg(entities: list) -> None:
         )
 
 
+def seed_term() -> None:
+    """A glossary term assigned to the table ``orders`` alone, unless a run before left it."""
+    with httpx.Client(auth=ATLAS_ADMIN, timeout=60) as atlas:
+        r = atlas.post(f"{ATLAS}/v2/glossary", json={"name": GLOSSARY})
+        if r.status_code == 409:
+            check("seed: the glossary term is there", True)
+            return
+        anchor = {"glossaryGuid": r.json().get("guid")}
+        r = atlas.post(f"{ATLAS}/v2/glossary/term", json={"name": TERM, "anchor": anchor})
+        path = f"/v2/entity/uniqueAttribute/type/hive_table?attr:qualifiedName={TABLE_QN}"
+        table = atlas.get(ATLAS + path).json()["entity"]["guid"]
+        r = atlas.post(
+            f"{ATLAS}/v2/glossary/terms/{r.json().get('guid')}/assignedEntities",
+            json=[{"guid": table}],
+        )
+        check("seed: a glossary term is assigned to the table", r.status_code == 204, r.text)
+
+
 def seed() -> None:
     """A hive_db and a hive_table in Atlas, then wait until the search index serves the table."""
     entities = {
@@ -217,6 +237,7 @@ def seed() -> None:
             for e in found.get("entities", [])
         ):
             check("seed: the search index serves the table", True)
+            seed_term()
             return
         time.sleep(2)
     check("seed: the search index serves the table", False, "not indexed within 120 s")
@@ -289,6 +310,9 @@ async def service_session(init, s, call) -> dict:
         "owner": await call("search_entities", owner="integration"),
         "label": await call("search_entities", label="gold"),
         "loose_label": await call("search_entities", label="gol"),
+        "term": await call("search_entities", term=f"{TERM}@{GLOSSARY}"),
+        "term_name": await call("search_entities", term=TERM, type_name="hive_table"),
+        "no_term": await call("search_entities", term=f"No such@{GLOSSARY}"),
         "recent": await call("search_entities", modified_after="2020-01-01", database="it_sales"),
         "future": await call("search_entities", modified_after="2100-01-01"),
         "no_owner": await call("search_entities", missing="owner", database="it_sales"),
@@ -385,15 +409,29 @@ def check_service() -> None:
         key: sorted(e.get("name", "") for e in got[key].get("entities", ["error"]))
         if "error" not in got[key]
         else got[key]
-        for key in ("owner", "label", "loose_label", "recent", "future", "no_owner", "no_text")
+        for key in (
+            "owner",
+            "label",
+            "loose_label",
+            "term",
+            "term_name",
+            "no_term",
+            "recent",
+            "future",
+            "no_owner",
+            "no_text",
+        )
     }
     check(
-        "search_entities: the owner, a label (exactly), the date of change, what is missing",
+        "search_entities: the owner, a label and a term (exactly), the date, what is missing",
         names
         == {
             "owner": ["orders"],
             "label": ["orders"],
             "loose_label": [],
+            "term": ["orders"],
+            "term_name": ["orders"],
+            "no_term": [],
             "recent": ["events", "orders"],
             "future": [],
             "no_owner": ["events"],
