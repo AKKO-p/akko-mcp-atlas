@@ -186,7 +186,12 @@ def test_without_a_session_a_refusal_names_no_session_and_a_legacy_client_no_mcp
     from mcp.client.streamable_http import streamable_http_client
 
     port = _free_port()
-    cfg = core_config(mcp_port=port, health_port=port + 1, rate_limit_caller_burst=1)
+    cfg = core_config(
+        mcp_port=port,
+        health_port=port + 1,
+        rate_limit_caller_burst=1,
+        rate_limit_caller_per_minute=1,  # no slow machine earns a second call meanwhile
+    )
     assert cfg.stateless_http, "the default"
     sink = InMemoryAudit()
     mcp, _ = build_server(cfg, settings=settings(), transport=FakeAtlas(), audit=sink)
