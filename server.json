@@ -3,7 +3,7 @@
   "name": "io.github.AKKO-p/akko-mcp-atlas",
   "title": "AKKO MCP server for Apache Atlas",
   "description": "Read-only MCP server for Apache Atlas: the catalogue read as the verified user; Ranger decides.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "websiteUrl": "https://github.com/AKKO-p/akko-mcp-atlas",
   "icons": [
     {
@@ -25,7 +25,7 @@
     {
       "registryType": "pypi",
       "identifier": "akko-mcp-atlas",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "transport": {
         "type": "stdio"
       },

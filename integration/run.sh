@@ -4,7 +4,7 @@
 # that the logs hold no token and no secret, and removes everything unless KEEP=1.
 #
 #   integration/run.sh
-#   COMPOSE_PROJECT_NAME=my-run MCP_IMAGE=akko-mcp-atlas:0.1.0 integration/run.sh
+#   COMPOSE_PROJECT_NAME=my-run MCP_IMAGE=akko-mcp-atlas:0.2.0 integration/run.sh
 #
 # Atlas takes a few minutes to start (embedded HBase, Solr and Kafka) and about 3 GiB of memory.
 set -uo pipefail

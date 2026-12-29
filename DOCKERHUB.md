@@ -33,8 +33,8 @@ Source, documentation and issues: **[github.com/AKKO-p/akko-mcp-atlas](https://g
 
 | Tag | Meaning |
 |---|---|
-| `X.Y.Z` (e.g. `0.1.0`) | one release |
-| `X.Y` (e.g. `0.1`) | the latest release of that minor line |
+| `X.Y.Z` (e.g. `0.2.0`) | one release |
+| `X.Y` (e.g. `0.2`) | the latest release of that minor line |
 | `latest` | the latest release |
 | `X.Y.Z-ubi9`, `X.Y-ubi9`, `ubi9` | the same, on Red Hat Universal Base Image 9 |
 
@@ -83,7 +83,7 @@ docker run -d --name akko-mcp-atlas -p 3000:3000 -p 3001:3001 \
   -e ATLAS_TOKEN_EXCHANGE_CLIENT_SECRET_FILE=/run/secrets/client-secret \
   -e ATLAS_TOKEN_EXCHANGE_AUDIENCE=atlas \
   -e 'ATLAS_CLUSTERS={"lakehouse": "primary"}' \
-  akkoai/akko-mcp-atlas:0.1
+  akkoai/akko-mcp-atlas:0.2
 ```
 
 Without token exchange, use `-e ATLAS_IDENTITY_MODE=impersonation -e ATLAS_AUTH=kerberos
@@ -99,7 +99,7 @@ access token as `Authorization: Bearer <token>`. Then:
 ```bash
 curl -s localhost:3001/health   # {"status":"ok"}
 curl -s localhost:3001/ready    # ready once an address of ATLAS_URL is the active Atlas
-docker run --rm akkoai/akko-mcp-atlas:0.1 akko-mcp-atlas --version
+docker run --rm akkoai/akko-mcp-atlas:0.2 akko-mcp-atlas --version
 ```
 
 Before serving, `akko-mcp-atlas --check` prints the effective configuration (never a secret, never

@@ -8,7 +8,8 @@ This server sits between AI agents and a data catalogue. Please report any weakn
 
 | Version | Supported |
 |---|---|
-| 0.1.x | yes: every fix, in the latest 0.1 release |
+| 0.2.x | yes: every fix, in the latest 0.2 release |
+| 0.1.x | no: move to 0.2 |
 
 ## Reporting a vulnerability
 
