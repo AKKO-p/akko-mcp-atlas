@@ -185,7 +185,7 @@ def test_a_tool_function_keeps_its_signature_without_the_bound_method():
 
 
 def test_search_sends_its_arguments_as_query_parameters_and_answers_headers():
-    """The text, the type, the classification and the term go in the query; the answer
+    """The text, the type and the classification go in the query; the answer
     names each entity, its Trino name, the count and Atlas's estimate."""
     mcp, audit, fake, _ = atlas_tools()
     out = run(
@@ -194,7 +194,6 @@ def test_search_sends_its_arguments_as_query_parameters_and_answers_headers():
         query="orders",
         type_name="hive_table",
         classification="PII",
-        term="Customer@Business",
         include_deleted=True,
     )
     assert out == {
@@ -221,14 +220,13 @@ def test_search_sends_its_arguments_as_query_parameters_and_answers_headers():
         "query": "orders",
         "typeName": "hive_table",
         "classification": "PII",
-        "termName": "Customer@Business",
     }
     event = audit.events[-1]
     assert event.ok and event.tool == "search_entities"
     assert event.entities == (TABLE_GUID,) and event.rows == 1 and not event.truncated
     sent = (
         "limit=25\noffset=0\nexcludeDeletedEntities=False\nquery=orders\ntypeName=hive_table\n"
-        "classification=PII\ntermName=Customer@Business"
+        "classification=PII"
     )
     assert event.query_sha256 == sha(sent), "the digest of what was sent, never the text"
     assert "orders" not in json.dumps(event.core_dict())

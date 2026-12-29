@@ -16,6 +16,7 @@ LABEL = "__iceberg_table.columns"
 TYPEDEF = "/v2/types/typedef/name/"
 BY_NAME = "/v2/entity/uniqueAttribute/type/"
 BOTH = '{"hive": "cm", "lake": "cm"}'
+NO_TYPE_READ = error(403, "ATLAS-403-00-001")
 
 
 def run(mcp, tool, /, **args):
@@ -138,6 +139,8 @@ def test_the_columns_read_are_bounded(monkeypatch):
         {"/v2/search/relationship": error(403, "ATLAS-403-00-001")},
         {TYPEDEF + "iceberg_table": error(404, "ATLAS-404-00-001")},
         {TYPEDEF + "iceberg_table": {"relationshipAttributeDefs": [{"name": "columns"}]}},
+        {TYPEDEF + "iceberg_table": NO_TYPE_READ},
+        {TYPEDEF + "iceberg_table": NO_TYPE_READ, "/v2/search/dsl": NO_TYPE_READ},
     ],
 )
 def test_a_table_without_columns_says_what_to_try(routes):
@@ -146,6 +149,70 @@ def test_a_table_without_columns_says_what_to_try(routes):
     out, _, _ = describe({**iceberg([]), **routes})
     assert out["guid"] == TABLE and "columns" not in out
     assert "does not mean it has none" in out["hint"]
+
+
+def without_type_read(columns):
+    """An Atlas that refuses the type definitions to the caller, and finds ``columns`` by DSL."""
+
+    def dsl(request):
+        text = request.url.params["query"]
+        if not text.startswith("iceberg_column"):
+            return {}
+        assert 'qualifiedName like "lake[.]t[.]*@cm"' in text
+        at = int(request.url.params["offset"])
+        bare = [
+            {**c, "attributes": {"qualifiedName": f"lake.t.{c['displayText']}@cm"}} for c in columns
+        ]
+        return {"entities": bare[at : at + int(request.url.params["limit"])]}
+
+    def bulk(request):
+        asked = request.url.params.get_list("guid")
+        return {"entities": [c for c in columns if c["guid"] in asked]}
+
+    return {
+        **iceberg([]),
+        TYPEDEF + "iceberg_table": NO_TYPE_READ,
+        "/v2/search/dsl": dsl,
+        "/v2/entity/bulk": bulk,
+    }
+
+
+def test_the_columns_are_found_by_name_without_the_right_to_read_types():
+    """An account that may read the entities and not the type definitions has the same answer."""
+    pii = [{"typeName": "PII", "entityGuid": "col-0"}]
+    columns = [column(1), column(0, classifications=pii)]
+    out, _, mcp = describe(without_type_read(columns))
+    assert out == describe(iceberg(columns))[0] and len(out["columns"]) == 2
+    related = run(mcp, "get_entity", guid=TABLE)["relations"]["columns"]
+    assert sorted(c["name"] for c in related) == ["c0", "c1"]
+
+
+def test_a_table_too_wide_to_be_read_by_name_says_so(monkeypatch):
+    """Its columns would take too many requests: a hint, never a part of them."""
+    monkeypatch.setattr(tools_module, "_COLUMNS_READ", 1)
+    out, _, mcp = describe(without_type_read([column(0), column(1)]))
+    assert "columns" not in out and "does not mean it has none" in out["hint"]
+    assert "does not mean it has none" in run(mcp, "get_entity", guid=TABLE)["hint"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"attributes": {}},
+        {"attributes": {"qualifiedName": "lake.t"}},
+        {"attributes": {"qualifiedName": 'lake.t"@cm'}},
+        {"typeName": "kafka_topic"},
+    ],
+)
+def test_no_column_is_looked_for_by_a_name_that_is_not_one_of_a_table(change):
+    """Nothing that could leave the quotes of the query, nor another entity."""
+    routes = without_type_read([column(0)])
+    routes[f"/v2/entity/guid/{TABLE}"]["entity"].update(change)
+    routes[TYPEDEF + "kafka_topic"] = NO_TYPE_READ
+    fake = FakeAtlas(routes)
+    mcp, _, _, _ = atlas_tools(fake)
+    assert run(mcp, "get_entity", guid=TABLE)["guid"] == TABLE
+    assert not any(r.url.path.endswith("/dsl") for r in fake.requests)
 
 
 def test_a_database_read_as_an_entity_says_its_tables_may_be_a_part():
@@ -221,7 +288,7 @@ def test_a_database_is_asked_by_qualified_name(args, dsl):
         {"database": "a", "query": "x\\"},
         {"database": "a", "type_name": "hive table"},
         {"database": "a", "classification": "P I I"},
-        {"database": "a", "term": "t@g"},
+        {"database": "a", "term": 't" or name like "*'},
     ],
 )
 def test_no_argument_leaves_its_place_in_the_query_of_a_database(args):
@@ -324,11 +391,15 @@ def test_a_dsl_query_atlas_failed_to_run_says_to_write_it_otherwise():
         ),
         ('t where a = "like" and b = "like s.*"', 't where a = "like" and b = "like s.*"'),
         ('t where s.name = "x"', 't where s.name = "x"'),
+        ('t where a = "été"', 't where a = "été"'),
+        ('t where a = "50% été"', 't where a = "50%25 %C3%A9t%C3%A9"'),
+        ('t where a = "%41"', 't where a = "%2541"'),
     ],
 )
-def test_a_dot_of_a_pattern_is_a_dot(query, sent):
-    """Atlas would read it as any character: the tables of sales2 in those of sales. Only the
-    patterns of like change, never an exact value nor what is already in brackets."""
+def test_a_query_means_to_atlas_what_it_says(query, sent):
+    """Atlas would read a dot as any character: the tables of sales2 in those of sales. Only the
+    patterns of like change, never an exact value nor what is already in brackets. It also
+    decodes a query twice, and fails on a percent sign."""
     mcp, _, fake, _ = atlas_tools()
     run(mcp, "search_dsl", query=query)
     assert fake.requests[0].url.params["query"] == sent
