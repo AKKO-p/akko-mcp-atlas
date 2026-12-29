@@ -73,9 +73,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -u "$ATLAS_USER" \
 ## Hôtes MCP et modèles
 
 Les schémas des outils contiennent des chaînes, des entiers, des booléens, des énumérations et
-des listes de chaînes
-avec des valeurs par défaut, sans `anyOf` : les modèles qui gèrent mal `anyOf`, dont ceux de
-Mistral, les appellent tels qu'écrits. Chaque réponse est du JSON envoyé une fois, en texte, sans
+des listes de chaînes, avec des valeurs par défaut, sans `anyOf` : les modèles qui gèrent mal
+`anyOf`, dont ceux de Mistral, les appellent tels qu'écrits. Chaque réponse est du JSON envoyé une fois, en texte, sans
 copie structurée, pour que le modèle la lise une fois. Les hôtes qui envoient `clientInfo` sont
 nommés dans l'audit (`mcp_client`) ; les hôtes de la révision 2026-07-28 le déclarent dans chaque
 requête.

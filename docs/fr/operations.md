@@ -291,4 +291,5 @@ De la 0.1.0 à la 0.2.0, tous les réglages gardent leur nom. Deux points à vé
 - Un serveur qui choisit ses outils par groupe (`MCP_TOOLSETS`) reçoit ceux ajoutés au groupe :
   `get_catalog_overview` dans `search` ; `get_entities`, `list_catalog_tables` et
   `describe_catalog_tables` dans `entity`. `MCP_EXCLUDE_TOOLS` en retire un. Les nombres de
-  `get_catalog_overview` portent sur tout le catalogue, quel que soit l'appelant.
+  `get_catalog_overview` comptent aussi les entités que l'appelant ne peut pas lire, mais pas les
+  types dont il ne peut pas lire la définition.
