@@ -248,3 +248,60 @@ def test_a_readability_check_that_fails_serves_no_row():
 
     out = over(FakeAtlas({DSL: dsl}))("search_dsl", query="hive_table select name")
     assert out["kind"] == "permission" and "pay" not in json.dumps(out)
+
+
+# The guard reads a query as Atlas does: a backslash escapes nothing, a comment is not read.
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        'hive_table /*"*/ select name, owner /*"*/ --select count()',
+        "hive_table where name != 'a\\' select name, owner orderby name --' select count()",
+        "hive_table select name, max/**/(name)",
+        'hive_table select /*"*/ max(name), /*"*/ name',
+        "hive_table group/**/by(owner) select owner, count()",
+        "hive_table select name --",
+        'hive_table where name = "a select name',
+    ],
+)
+def test_a_query_that_hides_its_select_is_refused(query):
+    """A comment or an open quote would let Atlas read another query than the one checked."""
+    fake = FakeAtlas({DSL: selected(["name", "owner"], [["pay", "hr"]], ())})
+    out = over(fake)("search_dsl", query=query)
+    assert out["kind"] == "invalid_argument" and "pay" not in json.dumps(out)
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize(
+    ("query", "sent"),
+    [
+        (
+            'hive_table where name = "a -- /* b" select name',
+            'hive_table where name = "a -- /* b" select name, __guid',
+        ),
+        (
+            "hive_table where name = 'it\"s' select name",
+            "hive_table where name = 'it\"s' select name, __guid",
+        ),
+        (
+            'hive_table where name = "a\\" select name',
+            'hive_table where name = "a\\" select name, __guid',
+        ),
+        (
+            'hive_table where name = "a"select name',
+            'hive_table where name = "a"select name, __guid',
+        ),
+    ],
+)
+def test_what_a_quoted_text_holds_is_not_refused(query, sent):
+    fake = FakeAtlas({DSL: {}})
+    over(fake)("search_dsl", query=query)
+    assert queries_of(fake)[0] == sent
+
+
+def test_an_aggregate_against_a_quoted_text_is_refused():
+    fake = FakeAtlas()
+    query = 'hive_table where owner = "a"groupby(owner) select owner, count()'
+    assert over(fake)("search_dsl", query=query)["kind"] == "invalid_argument"
+    assert fake.requests == []

@@ -55,9 +55,12 @@ TYPE_CATEGORIES = (
 MAX_NAME_CHARS = 1024
 # The furthest offset in a list a tool reads whole from Atlas (columns, terms, types).
 MAX_ITEMS = 1_000_000
+# A quoted text, as the lexer of Atlas reads it: a backslash escapes nothing.
+_DSL_QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'|`[^`]*`')
+# Outside the quoted texts: a comment, which Atlas does not read, or a quote left open.
+_DSL_UNREAD = re.compile(r"--|/\*|[\"'`]")
 # A page clause of a DSL query, outside its quoted strings: the page is the arguments' own,
 # within the server's bounds, never a clause that asks Atlas for more.
-_DSL_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
 _DSL_PAGE = re.compile(r"\b(?:limit|offset)\s+\d", re.IGNORECASE)
 # The patterns of a DSL query: every quoted string, with the "like" before it when there is one.
 _DSL_LIKE = re.compile(rf"(\blike\s*)?({_DSL_QUOTED.pattern})", re.IGNORECASE)
@@ -737,6 +740,8 @@ class AtlasTools:
         """
         try:
             text = check_text(query, "query", self.config.dsl_max_chars)
+            if _DSL_UNREAD.search(_DSL_QUOTED.sub(" ", text)):
+                raise ValueError("a DSL query holds no comment (-- or /*) and closes its quotes")
             if _DSL_PAGE.search(_DSL_QUOTED.sub('""', text)):
                 raise ValueError(
                     "give the page with the limit and offset arguments, not as a limit or "
@@ -1967,7 +1972,7 @@ def _with_guid(dsl: str) -> Optional[str]:
     """``dsl`` with the GUID of each entity as the last column of its ``select``; None when it
     has no select, empty when it counts only. ValueError for a select no row of which could be
     checked."""
-    bare = _DSL_QUOTED.sub(lambda found: "_" * len(found.group(0)), dsl)
+    bare = _DSL_QUOTED.sub(lambda found: '"' * len(found.group(0)), dsl)
     select = _DSL_SELECT.search(bare)
     if select is None:
         return None
