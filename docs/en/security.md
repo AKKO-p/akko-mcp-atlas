@@ -37,6 +37,11 @@ identity the mode gives ([Identity](identity.md)): in `jwt` and `impersonation`,
 - in `service` mode, every caller reads what the account may read, and Atlas's own entity audit
   names that account: use it only when every caller may read the same.
 
+Atlas and Ranger leave two gaps in a search, which the server closes: the name of an entity the
+caller may not read, and the rows of a DSL `select`, which they do not filter. Such an entity or row
+is left out, and counted. A count (`get_catalog_overview`, `select count()`, `approximate_count`)
+still includes them, and a lineage still names them.
+
 ## Catalogue text is untrusted
 
 A description, a definition, a term's examples or an audit event's details are written by

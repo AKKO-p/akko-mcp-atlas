@@ -55,9 +55,12 @@ TYPE_CATEGORIES = (
 MAX_NAME_CHARS = 1024
 # The furthest offset in a list a tool reads whole from Atlas (columns, terms, types).
 MAX_ITEMS = 1_000_000
+# A quoted text, as the lexer of Atlas reads it: a backslash escapes nothing.
+_DSL_QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'|`[^`]*`')
+# Outside the quoted texts: a comment, which Atlas does not read, or a quote left open.
+_DSL_UNREAD = re.compile(r"--|/\*|[\"'`]")
 # A page clause of a DSL query, outside its quoted strings: the page is the arguments' own,
 # within the server's bounds, never a clause that asks Atlas for more.
-_DSL_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
 _DSL_PAGE = re.compile(r"\b(?:limit|offset)\s+\d", re.IGNORECASE)
 # The patterns of a DSL query: every quoted string, with the "like" before it when there is one.
 _DSL_LIKE = re.compile(rf"(\blike\s*)?({_DSL_QUOTED.pattern})", re.IGNORECASE)
@@ -92,6 +95,13 @@ _COLUMN_TYPES = ("hive_column", "iceberg_column")
 _SCANNED = 500
 # A label, as Atlas accepts them.
 _LABEL = re.compile(r"[A-Za-z0-9_-]{1,50}")
+# The select clause of a DSL query, outside its quoted strings: what it names, and what follows.
+_DSL_SELECT = re.compile(r"\bselect\b(.*?)(?=\borderby\b|$)", re.IGNORECASE | re.DOTALL)
+_DSL_COUNT = re.compile(r"\s*count\s*\(\s*\)(?:\s+as\s+\w+)?\s*", re.IGNORECASE)
+# What tells a value of entities without naming them: no row could be checked.
+_DSL_AGGREGATE = re.compile(r"\b(?:min|max|sum)\s*\(|\bgroupby\b", re.IGNORECASE)
+# The type a DSL query reads.
+_DSL_TYPE = re.compile(rf"\s*(?:from\s+)?({TYPE_NAME.pattern})(?=\s|$)", re.IGNORECASE)
 # What a name must not hold to stay one name inside the quotes of a DSL query.
 _DSL_SPECIAL = re.compile(r"[\"'\\*?]")
 # What a value asked as a pattern cannot say as itself.
@@ -142,6 +152,15 @@ TERM_DATE = (
 DSL_FAILED = (
     "atlas read this DSL query and failed to run it; do not send it again: write it without "
     "'not' and without a condition on a map attribute (parameters), or use search_entities"
+)
+# A search by words and a classification: Atlas's basic search finds nothing with the two.
+CLASSIFIED_EMPTY = (
+    "nothing matched: with a classification, query matches names only; a classification is often "
+    "on the columns, not on their table: try type_name hive_column, or fewer filters"
+)
+SELECT_REFUSED = (
+    "a select names attributes of the entities themselves, or is count() alone: min, max, sum and "
+    "groupby are not served, since they would tell values of entities the caller may not read"
 )
 HINTS_BY_NAME = {
     "not_found": "find the entity with search_entities (its name, its type_name)",
@@ -200,20 +219,28 @@ def check_range(value: Any, what: str, low: int, high: int) -> int:
 
 def trino_name_parts(name: Any) -> tuple[str, str, str]:
     """``catalog.schema.table`` as its three names, folded to lower case as Trino and Hive
-    store them; ValueError for anything else."""
+    store them, or ``schema.table`` with an empty catalog; ValueError for anything else."""
     if not isinstance(name, str) or len(name) > MAX_NAME_CHARS:
-        raise ValueError("table must be a Trino name, catalog.schema.table")
+        raise ValueError("table must be a Trino name, catalog.schema.table or schema.table")
     parts = name.strip().lower().split(".")
     if (
-        len(parts) != 3
+        len(parts) not in (2, 3)
         or not all(parts)
         or any(any(ord(c) < 33 or ord(c) == 127 or c in '@"`' for c in p) for p in parts)
     ):
         raise ValueError(
-            "table must be a Trino name, catalog.schema.table: three names without a space, "
-            "a quote, an @ or a dot inside one"
+            "table must be a Trino name, catalog.schema.table or schema.table: names without a "
+            "space, a quote, an @ or a dot inside one"
         )
-    return parts[0], parts[1], parts[2]
+    return parts[0] if len(parts) == 3 else "", parts[-2], parts[-1]
+
+
+def table_name(table: Any, catalog: str, schema: str) -> Any:
+    """``table`` under the ``catalog`` and ``schema`` given beside it: a bare name takes both, or
+    the schema alone; ``schema.table`` takes the catalog."""
+    if catalog and not schema and not (isinstance(table, str) and table.count(".") == 1):
+        raise ValueError("give the schema with the catalog, or the table as schema.table")
+    return ".".join([*(part for part in (catalog, schema) if part), str(table)])
 
 
 class AtlasTools:
@@ -397,10 +424,10 @@ class AtlasTools:
     ) -> str:
         """Find entities (tables, columns, databases, processes...) in the Atlas catalogue.
 
-        Give one or more of these filters; an entity must meet them all. With term, database,
-        owner, label, modified_after or missing, query matches names only. To list the tables of
-        a database, give database alone. Answers "entities",
-        each with guid, type, name, qualified_name, a short description, owner,
+        Give one or more of these filters; an entity must meet them all. With classification,
+        term, database, owner, label, modified_after or missing, query matches names only. To list
+        the tables of a database, give database alone. Answers "entities", each with guid,
+        type, name, qualified_name, a short description, owner,
         classifications, terms and, for a table, trino_names; "count" (the entities served),
         "next_offset" (where the next page starts) when there may be more, and
         "approximate_count", Atlas's estimate of all matches. Read one with get_entity.
@@ -409,6 +436,8 @@ class AtlasTools:
             if missing not in ("none", "description", "owner"):
                 raise ValueError("missing must be description or owner")
             exact = bool(term or database or owner or label or modified_after or missing != "none")
+            # Atlas's basic search answers nothing to words beside a classification.
+            exact = exact or bool(query and classification)
             if not (query or type_name or classification or exact):
                 raise ValueError(
                     "give a query, a type_name, a classification, a term, a database, an owner, "
@@ -428,7 +457,8 @@ class AtlasTools:
                 if missing != "none":
                     return await self._scan(dsl, size, start, missing)
                 doc = await self._dsl(dsl, size, start)
-                return await self._search_answer(doc, size, start, TERM_EMPTY if term else "")
+                empty = TERM_EMPTY if term else CLASSIFIED_EMPTY if classification else ""
+                return await self._search_answer(doc, size, start, empty)
             params: dict[str, Any] = {
                 "limit": self._limit(limit),
                 "offset": self._offset(offset),
@@ -627,9 +657,13 @@ class AtlasTools:
         return found
 
     async def _search_answer(self, doc: Any, limit: int, offset: int, empty: str = "") -> str:
-        """The answer of a search; ``empty``, the hint when it found nothing, if not the usual."""
+        """The answer of a search; ``empty``, the hint when it found nothing, if not the usual.
+        An entity the caller may not read is left out and counted in ``not_readable``: Atlas
+        hides its GUID and attributes, and leaves its name."""
         doc = doc if isinstance(doc, Mapping) else {}
-        headers = [h for h in _list(doc.get("entities")) if isinstance(h, Mapping)][:limit]
+        page = [h for h in _list(doc.get("entities")) if isinstance(h, Mapping)][:limit]
+        seen = [i for i, h in enumerate(page) if h.get("guid") != "-1"]
+        headers = [page[i] for i in seen]
         items = [self.shaper.header(h) for h in await self._with_comments(headers)]
         answer: dict[str, Any] = {"entities": items}
         rows = self._select_rows(doc.get("attributes"), limit)
@@ -637,21 +671,50 @@ class AtlasTools:
             answer.update(rows)
         # A select pages its rows, any other query its entities.
         key = "rows" if rows is not None else "entities"
-        if len(answer[key]) >= limit:
+        if rows is not None:
+            page, seen = answer[key], list(range(len(answer[key])))
+        return self._search_page(answer, doc, key, len(page), seen, limit, offset, empty)
+
+    def _search_page(
+        self,
+        answer: dict[str, Any],
+        doc: Mapping[str, Any],
+        key: str,
+        read: int,
+        seen: list[int],
+        limit: int,
+        offset: int,
+        empty: str,
+    ) -> str:
+        """``answer`` as a page of a search, of which Atlas answered ``read`` items; those of
+        ``answer[key]`` stood at ``seen`` among them, the others are hidden from the caller."""
+        hidden = read - len(answer[key])
+        if hidden:
+            answer["not_readable"] = hidden
+        if read >= limit:
             answer["next_offset"] = offset + limit
         approximate = doc.get("approximateCount")
         if isinstance(approximate, int) and not isinstance(approximate, bool) and approximate >= 0:
             answer["approximate_count"] = approximate
             # A short page (entities deleted or hidden from the caller) is not the last one
             # when Atlas counts more.
-            if approximate > offset + len(answer[key]) and answer[key]:
+            if approximate > offset + read and read:
                 answer["next_offset"] = offset + limit
-        if not answer[key] and not offset:
+        if hidden and not answer[key]:
+            answer["hint"] = (
+                "what matched is not readable by this caller: say so, and that access is asked of "
+                "the administrator of Atlas; no other tool shows it"
+            )
+        elif not answer[key] and not offset:
             answer["hint"] = empty or (
                 "nothing matched: try fewer filters, a wildcard (sales*), another type_name "
                 "(list_types), or database to list the tables of a database"
             )
-        return dumps(self._page(answer, ("entities", "rows"), key, offset))
+        out = self._page(answer, ("entities", "rows"), key, offset)
+        if hidden and "next_offset" in out:  # counted in what Atlas answered, hidden included
+            kept = len(_list(out.get(key)))
+            out["next_offset"] = offset + (seen[kept] if kept < len(seen) else read)
+        return dumps(out)
 
     async def search_dsl(
         self,
@@ -662,7 +725,7 @@ class AtlasTools:
                 "tables of a database: db.name leaves the Iceberg ones out); hive_column "
                 'where qualifiedName like "sales[.]orders[.]*" select name, type; hive_table isa '
                 'PII; hive_table where governance.domain = "finance" (a business metadata); '
-                "end with select count() to count. No limit "
+                "end with select count() to count (no min, max, sum, groupby). No limit "
                 "or offset clause: give them as arguments"
             ),
         ],
@@ -677,6 +740,8 @@ class AtlasTools:
         """
         try:
             text = check_text(query, "query", self.config.dsl_max_chars)
+            if _DSL_UNREAD.search(_DSL_QUOTED.sub(" ", text)):
+                raise ValueError("a DSL query holds no comment (-- or /*) and closes its quotes")
             if _DSL_PAGE.search(_DSL_QUOTED.sub('""', text)):
                 raise ValueError(
                     "give the page with the limit and offset arguments, not as a limit or "
@@ -684,7 +749,12 @@ class AtlasTools:
                 )
             size, start = self._limit(limit), self._offset(offset)
             note(query=text)
-            doc = await self._dsl(text, size, start)
+            checked = _with_guid(text)
+            doc = await self._dsl(checked or text, size, start)
+            if checked:
+                return await self._select_answer(text, doc, size, start)
+            if checked is None:  # rows nothing asked for, whose entities are unknown
+                doc = {k: v for k, v in _mapping(doc).items() if k != "attributes"}
             return await self._search_answer(doc, size, start)
         except AtlasFailed as exc:
             return error_answer(exc, {"unavailable": DSL_FAILED})
@@ -699,6 +769,32 @@ class AtlasTools:
             )
         except Exception as exc:  # a failure is an answer the agent can act on, never a crash
             return error_answer(exc)
+
+    async def _select_answer(self, query: str, doc: Any, limit: int, offset: int) -> str:
+        """The answer of a ``select`` whose last column is the GUID of each row's entity
+        (`_with_guid`): Atlas and Ranger hide the entities a caller may not read, never the rows
+        of a select, so that only the rows of entities the caller may read are kept."""
+        doc = _mapping(doc)
+        attributes = _mapping(doc.get("attributes"))
+        names = _list(attributes.get("name"))
+        rows = [r for r in _list(attributes.get("values")) if isinstance(r, list) and r][:limit]
+        readable = await self._readable(query, [r[-1] for r in rows])
+        seen = [i for i, r in enumerate(rows) if r[-1] in readable]
+        kept = {"name": names[:-1], "values": [rows[i][:-1] for i in seen]}
+        answer = {"entities": [], **(self._select_rows(kept, limit) or {})}
+        return self._search_page(answer, doc, "rows", len(rows), seen, limit, offset, "")
+
+    async def _readable(self, query: str, guids: list[Any]) -> set[str]:
+        """Those of ``guids``, entities of the type ``query`` reads, that Atlas shows the caller."""
+        found = _DSL_TYPE.match(query)
+        start = found.group(1) if found else "Asset"
+        wanted = [g for g in dict.fromkeys(guids) if isinstance(g, str) and GUID.fullmatch(g)]
+        shown: set[str] = set()
+        for part in _parts([f'__guid = "{guid}"' for guid in wanted]):
+            doc = await self._dsl(f"{start} where {' or '.join(part)}", len(part), 0)
+            headers = _list(_mapping(doc).get("entities"))
+            shown.update(str(h.get("guid")) for h in headers if isinstance(h, Mapping))
+        return shown.intersection(wanted)
 
     async def get_catalog_overview(self) -> str:
         """How much the catalogue holds, in one call: "entities" (all of them), "tables" and
@@ -990,20 +1086,46 @@ class AtlasTools:
             return error_answer(exc, HINTS_BY_NAME)
 
     def _cluster(self, catalog: str) -> str:
-        """The Atlas cluster of a Trino catalog, else ValueError."""
-        cluster = self.settings.clusters.get(catalog)
-        if cluster is None:
+        """The Atlas cluster of a Trino catalog, or the only one when no catalog is named; else
+        ValueError, which tells the catalogs there are."""
+        clusters = self.settings.clusters
+        if not clusters:
             raise ValueError(
-                f"the catalog {catalog!r} is mapped to no Atlas cluster on this server "
-                "(ATLAS_CLUSTERS); use get_entity_by_name with the qualified name"
+                "no Trino catalog is mapped to an Atlas cluster on this server (ATLAS_CLUSTERS); "
+                "use get_entity_by_name with the qualified name"
             )
-        return cluster
+        known = ", ".join(sorted(clusters))
+        if not catalog:
+            if len(set(clusters.values())) > 1:
+                raise ValueError(f"name the catalog, one of: {known}")
+            return next(iter(clusters.values()))
+        if catalog not in clusters:
+            raise ValueError(
+                f"the catalog {catalog!r} is mapped to no Atlas cluster on this server; it has: "
+                f"{known}. Take one of them, or leave the catalog out"
+            )
+        return clusters[catalog]
+
+    def _name_table(self, item: dict[str, Any], asked: str) -> None:
+        """Name the table ``item`` as Trino can query it: ``asked`` when it is one of its Trino
+        names, else its only one, since a catalog that does not read its type cannot query it.
+        One of several catalogs is never chosen for the caller: ``trino_names`` stays."""
+        names = _list(item.get("trino_names"))
+        if asked in names or len(names) < 2:
+            item.pop("trino_names", None)
+        item["name"] = names[0] if len(names) == 1 else asked
 
     async def list_catalog_tables(
         self,
-        catalog: Annotated[str, _arg("the Trino catalog, such as hive")],
+        catalog: Annotated[
+            str,
+            _arg(
+                "a Trino catalog of this server; empty: the tables of the schema whatever their "
+                "catalog, Hive and Iceberg together"
+            ),
+        ] = "",
         schema: Annotated[
-            str, _arg("the schema (the Hive database); empty: list the schemas of the catalog")
+            str, _arg("the schema (the Hive database); empty: list the schemas")
         ] = "",
         name_contains: Annotated[str, _arg("keep the names that contain it")] = "",
         limit: Annotated[
@@ -1012,12 +1134,14 @@ class AtlasTools:
         offset: Annotated[int, _arg(OFFSET, minimum=0)] = 0,
     ) -> str:
         """List the tables of a Trino schema as the catalogue holds them, Hive and Iceberg, or
-        the schemas of a catalog when no schema is given. One call answers "tables", sorted by
+        the schemas when no schema is given. Give schema alone for all its tables: a catalog
+        keeps those it reads. One call answers "tables", sorted by
         name, each with its Trino name, guid, type, description or comment, owner,
         classifications and terms: no need to open each table. "next_offset" when there are more.
         For their columns, give them to describe_catalog_tables."""
         try:
-            catalog = check_text(catalog, "catalog", MAX_NAME_CHARS).strip().lower()
+            if catalog:
+                catalog = check_text(catalog, "catalog", MAX_NAME_CHARS).strip().lower()
             cluster = self._cluster(catalog)
             length_, start = (
                 self._limit(limit or self.config.search_max_limit),
@@ -1049,13 +1173,16 @@ class AtlasTools:
             items = []
             for header in await self._with_comments([page[i] for i in seen]):
                 item = self.shaper.header(header)
-                for field in ("qualified_name", "status", "trino_names"):
+                for field in ("qualified_name", "status"):
                     item.pop(field, None)
                 name = item.get("name", "")
-                item["name"] = f"{catalog}.{schema}.{name}" if schema else f"{catalog}.{name}"
+                asked = ".".join(part for part in (catalog, schema, name) if part)
+                self._name_table(item, asked)
                 items.append(item)
             out = bounded(
-                {"catalog": catalog, key: items}, self.config.max_result_bytes - 64, (key,)
+                compact({"catalog": catalog}) | {key: items},
+                self.config.max_result_bytes - 64,
+                (key,),
             )
             if "error" not in out:
                 kept = _list(out.get(key))
@@ -1105,11 +1232,11 @@ class AtlasTools:
         tables: Annotated[
             list[str],
             _arg(
-                "the tables, as catalog.schema.table; or their bare names, with catalog and "
+                "the tables, as schema.table or catalog.schema.table; or their bare names, with "
                 "schema. 20 a call: the others come back in tables_left"
             ),
         ],
-        catalog: Annotated[str, _arg("the Trino catalog of bare names, such as hive")] = "",
+        catalog: Annotated[str, _arg("their Trino catalog, not needed")] = "",
         schema: Annotated[str, _arg("the schema of bare names")] = "",
     ) -> str:
         """Describe several tables in one call, by their Trino names: "tables", each with its
@@ -1120,15 +1247,13 @@ class AtlasTools:
         try:
             if not isinstance(tables, list) or not 1 <= len(tables) <= _NAMES:
                 raise ValueError(f"tables must be a list of 1 to {_NAMES} names")
-            if bool(catalog) != bool(schema):
-                raise ValueError("give catalog and schema together, or neither")
             wanted: dict[str, str] = {}  # the Trino name of each table: its qualified name
             for table in tables:
-                parts = trino_name_parts(f"{catalog}.{schema}.{table}" if catalog else table)
+                parts = trino_name_parts(table_name(table, catalog, schema))
                 qualified = f"{parts[1]}.{parts[2]}@{self._cluster(parts[0])}"
                 if _DSL_SPECIAL.search(qualified):
                     raise ValueError("a table name must hold no quote, backslash, * or ?")
-                wanted[".".join(parts)] = qualified
+                wanted[".".join(part for part in parts if part)] = qualified
             note(query="\n".join(wanted))  # the targets, as their digest
             asked = list(wanted)[:_TABLES]
             headers = await self._tables_named([wanted[name] for name in asked])
@@ -1202,13 +1327,13 @@ class AtlasTools:
         columns: list[Mapping[str, Any]],
         read: Mapping[str, Mapping[str, Any]],
     ) -> dict[str, Any]:
-        """One table of describe_catalog_tables: its header under its Trino name, its columns in
+        """One table of describe_catalog_tables: its header under its own Trino name, its columns in
         their position, with their attributes ``read`` and without what each repeats (GUID,
         owner, qualified name); a table too wide has only the count of them, ``columns_cut``."""
         item = self.shaper.header(header)
-        for field in ("qualified_name", "status", "trino_names"):
+        for field in ("qualified_name", "status"):
             item.pop(field, None)
-        item["name"] = name
+        self._name_table(item, name)
         if len(columns) > _COLUMNS_READ:
             item["columns_cut"] = len(columns)
             return item
@@ -1234,11 +1359,10 @@ class AtlasTools:
         table: Annotated[
             str,
             _arg(
-                "the table: its bare name with catalog and schema, or catalog.schema.table "
-                "alone, the names the Trino server's tools use"
+                "the table, as schema.table or catalog.schema.table; or its bare name, with schema"
             ),
         ],
-        catalog: Annotated[str, _arg("the Trino catalog, such as hive")] = "",
+        catalog: Annotated[str, _arg("its Trino catalog, not needed")] = "",
         schema: Annotated[str, _arg("the schema (the Trino schema, the Hive database)")] = "",
         column_offset: Annotated[
             int, _arg("the first column to answer, for a table wider than one answer", minimum=0)
@@ -1249,12 +1373,9 @@ class AtlasTools:
         classifications and terms. A wide table answers its columns by pages:
         "next_column_offset" says where the next page starts."""
         try:
-            if catalog or schema:
-                if not (catalog and schema):
-                    raise ValueError("give catalog and schema together, or neither")
-                table = f"{catalog}.{schema}.{table}"
-            catalog, schema, name = trino_name_parts(table)
-            note(query=f"{catalog}.{schema}.{name}")  # the target, as its digest
+            catalog, schema, name = trino_name_parts(table_name(table, catalog, schema))
+            target = ".".join(part for part in (catalog, schema, name) if part)
+            note(query=target)  # the target, as its digest
             column_offset = self._start(column_offset, "column_offset")
             cluster = self._cluster(catalog)
             qualified = f"{schema}.{name}@{cluster}"
@@ -1845,6 +1966,22 @@ TITLES: dict[str, str] = {
     "get_relationship": "Read a relationship",
     "get_server_info": "Read the Atlas version",
 }
+
+
+def _with_guid(dsl: str) -> Optional[str]:
+    """``dsl`` with the GUID of each entity as the last column of its ``select``; None when it
+    has no select, empty when it counts only. ValueError for a select no row of which could be
+    checked."""
+    bare = _DSL_QUOTED.sub(lambda found: '"' * len(found.group(0)), dsl)
+    select = _DSL_SELECT.search(bare)
+    if select is None:
+        return None
+    if _DSL_AGGREGATE.search(bare):
+        raise ValueError(SELECT_REFUSED)
+    if _DSL_COUNT.fullmatch(select.group(1)):
+        return ""
+    end = select.start(1) + len(select.group(1).rstrip())
+    return f"{dsl[:end]}, __guid{dsl[end:]}"
 
 
 def _literal(dsl: str) -> str:

@@ -43,6 +43,22 @@ def paged(items: list) -> Callable[[httpx.Request], httpx.Response]:
     return answer
 
 
+def selected(names: list, rows: list, hidden: tuple = ()) -> Callable[[httpx.Request], dict]:
+    """The DSL route of a ``select``: ``rows`` with the GUID (``g0``, ``g1``...) the server asks
+    as their last column, then the headers of these GUIDs, those of ``hidden`` as Atlas hides
+    them."""
+
+    def answer(request: httpx.Request) -> dict:
+        query = request.url.params["query"]
+        if "__guid =" not in query:
+            values = [[*r, f"g{i}"] if isinstance(r, list) else r for i, r in enumerate(rows)]
+            return {"attributes": {"name": [*names, "__guid"], "values": values}}
+        asked = [f"g{i}" for i in range(len(rows)) if f'"g{i}"' in query]
+        return {"entities": [{"guid": "-1" if g in hidden else g} for g in asked]}
+
+    return answer
+
+
 def glossary_entity(guid: str, **attributes: Any) -> dict:
     """``GET /v2/entity/guid/{g}`` of a glossary, without its relations."""
     return {

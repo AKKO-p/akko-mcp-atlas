@@ -80,12 +80,14 @@ def _default_mcp_factory(
 _GUIDANCE = (
     (
         "list_catalog_tables",
-        "To list the tables of a schema, call list_catalog_tables once: it answers their "
-        "comments, owners and classifications, so do not open each table.",
+        "To list the tables of a schema, call list_catalog_tables once with schema alone: it "
+        "answers all of them, Hive and Iceberg, with their comments, owners and classifications, "
+        "so do not open each table.",
     ),
     (
         "describe_catalog_tables",
-        "To read the columns of several tables, give them all to one describe_catalog_tables call.",
+        "To read the columns of several tables, give them all to one describe_catalog_tables "
+        "call, as schema.table.",
     ),
     ("get_entities", "To read several entities, give their GUIDs to one get_entities call."),
     (

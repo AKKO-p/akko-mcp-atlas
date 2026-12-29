@@ -36,6 +36,7 @@ from tests.atlas_double import (
     error,
     glossary_entity,
     header,
+    selected,
     table_entity,
 )
 from tests.tool_doubles import atlas_tools, in_request
@@ -107,6 +108,7 @@ def test_a_range_takes_integers_only_never_a_boolean():
 def test_a_trino_name_is_three_names_folded_to_lower_case():
     """Spaces around are stripped and the case folded, as Trino stores names."""
     assert trino_name_parts(" Hive.Sales.Orders ") == ("hive", "sales", "orders")
+    assert trino_name_parts("Sales.Orders") == ("", "sales", "orders")
 
 
 @pytest.mark.parametrize(
@@ -114,7 +116,7 @@ def test_a_trino_name_is_three_names_folded_to_lower_case():
     [
         None,
         5,
-        "a.b",
+        "a",
         "a.b.c.d",
         "a..b",
         "a.b.",
@@ -128,7 +130,7 @@ def test_a_trino_name_is_three_names_folded_to_lower_case():
     ],
 )
 def test_anything_but_a_trino_name_is_refused(bad):
-    """Two or four parts, an empty part, a space, a quote, an @ or a control character."""
+    """One or four parts, an empty part, a space, a quote, an @ or a control character."""
     with pytest.raises(ValueError, match="table must be a Trino name"):
         trino_name_parts(bad)
 
@@ -185,7 +187,7 @@ def test_a_tool_function_keeps_its_signature_without_the_bound_method():
 
 
 def test_search_sends_its_arguments_as_query_parameters_and_answers_headers():
-    """The text, the type and the classification go in the query; the answer
+    """The text and the type go in the query; the answer
     names each entity, its Trino name, the count and Atlas's estimate."""
     mcp, audit, fake, _ = atlas_tools()
     out = run(
@@ -193,7 +195,6 @@ def test_search_sends_its_arguments_as_query_parameters_and_answers_headers():
         "search_entities",
         query="orders",
         type_name="hive_table",
-        classification="PII",
         include_deleted=True,
     )
     assert out == {
@@ -219,15 +220,11 @@ def test_search_sends_its_arguments_as_query_parameters_and_answers_headers():
         "excludeDeletedEntities": "false",
         "query": "orders",
         "typeName": "hive_table",
-        "classification": "PII",
     }
     event = audit.events[-1]
     assert event.ok and event.tool == "search_entities"
     assert event.entities == (TABLE_GUID,) and event.rows == 1 and not event.truncated
-    sent = (
-        "limit=25\noffset=0\nexcludeDeletedEntities=False\nquery=orders\ntypeName=hive_table\n"
-        "classification=PII"
-    )
+    sent = "limit=25\noffset=0\nexcludeDeletedEntities=False\nquery=orders\ntypeName=hive_table"
     assert event.query_sha256 == sha(sent), "the digest of what was sent, never the text"
     assert "orders" not in json.dumps(event.core_dict())
 
@@ -349,10 +346,7 @@ def test_a_dsl_query_is_sent_as_a_parameter_and_audited_by_its_digest():
 
 def test_a_dsl_select_answers_columns_and_rows():
     """The rows that are lists, cut to the limit; the column names as text."""
-    doc = {
-        "queryType": "DSL",
-        "attributes": {"name": ["name", 2], "values": [["a", "x"], "odd", ["b", "y"], ["c", "z"]]},
-    }
+    doc = selected(["name", 2], [["a", "x"], "odd", ["b", "y"], ["c", "z"]])
     mcp, audit, _, _ = atlas_tools(FakeAtlas({"/v2/search/dsl": doc}))
     out = run(mcp, "search_dsl", query="hive_table select name, owner", limit=2)
     assert out["columns"] == ["name", "2"]
@@ -646,12 +640,12 @@ def test_a_table_no_type_holds_is_not_found_naming_the_types():
 
 
 def test_a_catalog_mapped_to_no_cluster_is_refused_before_any_request():
-    """A catalog outside ATLAS_CLUSTERS: invalid_argument, pointing at get_entity_by_name."""
+    """A catalog outside ATLAS_CLUSTERS: invalid_argument, with the catalogs there are."""
     mcp, _, fake, _ = atlas_tools()
     out = run(mcp, "describe_catalog_table", table="iceberg.sales.orders")
     assert out["kind"] == "invalid_argument"
-    assert "ATLAS_CLUSTERS" in out["error"] and "get_entity_by_name" in out["error"]
-    assert run(mcp, "describe_catalog_table", table="hive.sales")["kind"] == "invalid_argument"
+    assert "it has: hive." in out["error"]
+    assert run(mcp, "describe_catalog_table", table="sales")["kind"] == "invalid_argument"
     assert fake.requests == []
 
 

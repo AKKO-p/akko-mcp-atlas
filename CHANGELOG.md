@@ -6,7 +6,7 @@ Every notable change to akko-mcp-atlas is written here. The format follows
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-24
+## [0.2.0] - 2026-12-29
 
 An agent now reads a schema, or several tables, in one call, finds the columns of Iceberg tables
 that were missing, and filters its searches. Nineteen tools, eighteen of them exposed by default.
@@ -33,8 +33,23 @@ that were missing, and filters its searches. Nineteen tools, eighteen of them ex
   reads, so that `trino_names` no longer names an Iceberg table under a Hive catalog of the same
   cluster, nor the reverse. Unset, nothing changes.
 
+### Security
+
+- A `select` of `search_dsl` told attributes of entities the caller may not read, such as the columns of a
+  forbidden table: Atlas and Ranger do not filter its rows. The server now checks the entity of each
+  row, leaves out those the caller may not read and counts them in `not_readable`. `min`, `max`,
+  `sum` and `groupby` are refused; `select count()` is served.
+- `search_entities` and `search_dsl` no longer tell the name of an entity the caller may not read,
+  which Atlas leaves in its answers: it is counted in `not_readable`.
+- The UBI 9 image is built on `ubi9/python-312-minimal:9.9-1798043925`, which brings the fixed
+  `sqlite-libs`, `shadow-utils` and `libxml2` (CVE-2026-154740, CVE-2026-154739 and
+  CVE-2026-150246, high).
+
 ### Changed
 
+- `describe_catalog_table` and `describe_catalog_tables` take `schema.table`, and
+  `list_catalog_tables` a `schema` without a `catalog`: Hive and Iceberg tables come together, each named under the
+  catalog that reads it. A catalog this server does not have is refused with the names of those it has.
 - `get_relationship` is no longer exposed by default: no tool answers the GUID it needs.
   `MCP_TOOLS=get_relationship` (chart: `server.tools`) exposes it.
 - `get_entity` and `get_entity_by_name` say in a `hint` that the `tables` of a `hive_db` may be a
@@ -47,6 +62,8 @@ that were missing, and filters its searches. Nineteen tools, eighteen of them ex
 
 ### Fixed
 
+- `query` and `classification` together found nothing in `search_entities`, whatever the catalogue
+  holds: Atlas's basic search fails to join them, on Atlas 2.1 and 2.3. They are now asked in DSL.
 - `term` of `search_entities` filtered nothing: Atlas ignores it in a basic search sent by `GET`, and
   every entity of the type came back, or an error without a type. It is now read by the
   assignments of the term, on Atlas 2.1 and 2.3, and goes with every other filter.
@@ -66,12 +83,6 @@ that were missing, and filters its searches. Nineteen tools, eighteen of them ex
   nothing: the part from `@` is left out.
 - A DSL query Atlas fails to run answered that no address of `ATLAS_URL` answered, and was sent
   to the next address: it now says that Atlas failed on the request, and how to write it.
-
-### Security
-
-- The UBI 9 image is built on `ubi9/python-312-minimal:9.9-1798043925`, which brings the fixed
-  `sqlite-libs`, `shadow-utils` and `libxml2` (CVE-2026-154740, CVE-2026-154739 and
-  CVE-2026-150246, high).
 
 ## [0.1.0] - 2026-12-18
 

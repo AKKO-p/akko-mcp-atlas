@@ -16,7 +16,7 @@ n'envoie que des `GET`, quels que soient les arguments.
 | `entity` | `get_entity` | une entité par son GUID | `/v2/entity/guid/{guid}` |
 | `entity` | `get_entities` | plusieurs entités par leurs GUID | `/v2/entity/bulk` |
 | `entity` | `get_entity_by_name` | une entité par son type et son nom qualifié | `/v2/entity/uniqueAttribute/type/{type}` |
-| `entity` | `list_catalog_tables` | les tables d'un schéma Trino, ou les schémas d'un catalogue, par pages | `/v2/search/dsl`, `/v2/entity/bulk` pour les commentaires |
+| `entity` | `list_catalog_tables` | les tables d'un schéma, ou les schémas, par pages | `/v2/search/dsl`, `/v2/entity/bulk` pour les commentaires |
 | `entity` | `describe_catalog_table` | une table par son nom Trino, avec ses colonnes | `/v2/entity/uniqueAttribute/type/{type}` |
 | `entity` | `describe_catalog_tables` | plusieurs tables par leurs noms Trino, avec leurs colonnes | `/v2/search/dsl`, `/v2/entity/bulk` |
 | `entity` | `get_entity_classifications` | les classifications d'une entité | `/v2/entity/guid/{guid}/classifications` |
@@ -91,8 +91,8 @@ vient-elle ? », prend trois appels :
 3. `get_lineage` avec le GUID de la table, direction `INPUT`, pour les tables et les processus en
    amont.
 
-Pour connaître un schéma entier, deux appels suffisent : `list_catalog_tables` avec `hive` et
-`finance` répond toutes les tables avec leur description, et `describe_catalog_tables` avec les
+Pour connaître un schéma entier, deux appels suffisent : `list_catalog_tables` avec le
+schéma `finance` répond toutes les tables avec leur description, et `describe_catalog_tables` avec les
 noms de celles qui l'intéressent répond leurs colonnes. Le serveur le dit à chaque hôte, dans les
 `instructions` de l'initialisation MCP, pour les seuls outils qu'il expose ; un hôte peut les
 transmettre à son modèle, ou non.
@@ -125,7 +125,7 @@ Il faut au moins un filtre, et une entité répond à tous ceux donnés.
 `database` seul liste les tables d'une base, de tous les types d'`ATLAS_TABLE_TYPES`, triées par
 nom. Il est exact : un texte libre comme
 `sales` trouve les mots des noms et des descriptions, pas les tables de la base `sales`. Avec
-`term`, `database`, `owner`, `label`, `modified_after` ou `missing`, `query` ne porte que sur les
+`classification`, `term`, `database`, `owner`, `label`, `modified_after` ou `missing`, `query` ne porte que sur les
 noms.
 
 `term` trouve les entités auxquelles le terme est affecté, de tous les types sauf si `type_name`
@@ -139,6 +139,14 @@ Atlas ne sait pas dire ce qui manque : avec `missing`, le serveur lit les entit�
 chacune. La page peut alors être courte, ou vide, et avoir quand même un `next_offset`, qui compte
 les entités lues : la fin est une réponse qui n'en a pas. Une entité dont le commentaire n'a pas
 pu être lu est comptée dans `not_checked`, jamais donnée comme n'en ayant pas.
+
+La recherche d'Atlas ne trouve rien quand un texte et une classification vont ensemble : le serveur
+demande `query` et `classification` par une requête exacte. Une classification est souvent sur les
+colonnes plutôt que sur leur table : avec `database`, ajoutez `type_name` `hive_column`.
+
+Une entité que l'appelant n'a pas le droit de lire est écartée de la réponse et comptée dans
+`not_readable` : Atlas cache son GUID et ses attributs, mais laisse son nom. Quand rien d'autre ne
+correspond, un `hint` dit que l'accès manque.
 
 Dans `query`, ce qui suit le `@` d'un nom qualifié (`finance.payments@primary`) est laissé de côté :
 l'index d'Atlas coupe le texte à cet endroit, et trouverait tout le catalogue ou rien.
@@ -172,7 +180,11 @@ ajoute un `hint` sur la façon d'élargir la recherche.
 ```
 
 La réponse a la forme de celle de `search_entities` ; un `select` répond aussi `columns` et
-`rows`, et `count` et `next_offset` suivent alors ses lignes. Chaque cellule est une valeur comme
+`rows`, et `count` et `next_offset` suivent alors ses lignes. Atlas et Ranger ne filtrent pas les
+lignes d'un `select` : le serveur demande le GUID de l'entité de chaque ligne, vérifie lesquelles
+Atlas montre à l'appelant, et écarte les autres lignes, comptées dans `not_readable`. `min`, `max`,
+`sum` et `groupby` sont refusés (`invalid_argument`), car aucune de leurs lignes ne pourrait être
+vérifiée ; `select count()` est servi, et compte aussi ce que l'appelant ne peut pas lire. Chaque cellule est une valeur comme
 `get_entity` répond un attribut : un texte nettoyé et coupé (nommé dans `cut` comme
 `rows.<colonne>`), un dictionnaire écarté en `null`. Une requête qu'Atlas ne sait pas analyser répond `invalid_argument`, avec le conseil de
 vérifier les noms de types et d'attributs (`list_types`, `get_type`). Une requête qu'Atlas analyse
@@ -280,13 +292,14 @@ La réponse est celle de `get_entity`.
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
-| `catalog` | chaîne | obligatoire | le catalogue Trino, l'un de ceux d'`ATLAS_CLUSTERS` |
-| `schema` | chaîne | `""` | le schéma (la base Hive) ; vide, les schémas du catalogue sont listés |
+| `catalog` | chaîne | `""` | un catalogue Trino, l'un de ceux d'`ATLAS_CLUSTERS` ; vide, les tables quel que soit leur catalogue |
+| `schema` | chaîne | `""` | le schéma (la base Hive) ; vide, les schémas sont listés |
 | `name_contains` | chaîne | `""` | garder les noms qui le contiennent |
 | `limit` | entier | `0` | éléments de la page ; `0` vaut `MCP_SEARCH_MAX_LIMIT` |
 | `offset` | entier | `0` | où commence la page, jusqu'à `MCP_SEARCH_MAX_OFFSET` |
 
 ```json
+{"name": "list_catalog_tables", "arguments": {"schema": "finance"}}
 {"name": "list_catalog_tables", "arguments": {"catalog": "hive", "schema": "finance"}}
 ```
 
@@ -294,7 +307,9 @@ La réponse liste `tables` (ou `schemas`), triées par nom, chacune avec son `na
 `type`, `description` (ou son commentaire), `owner`, `classifications`, `terms` et `labels` ; puis
 `count`, et `next_offset` quand il peut y en avoir d'autres. La liste est exacte : les tables de ce
 schéma sur le cluster de ce catalogue. Avec `ATLAS_CATALOG_TABLE_TYPES`, elle garde les types que
-le catalogue lit. Une liste vide porte un `hint`.
+le catalogue lit ; sans `catalog`, les tables de tous les types viennent ensemble, chacune sous le
+catalogue qui la lit (quand plusieurs la lisent, `name` est `schéma.table` et `trino_names` les liste). Quand `ATLAS_CLUSTERS` associe plusieurs clusters, le catalogue est nécessaire,
+et l'erreur nomme ceux qui existent. Une liste vide porte un `hint`.
 
 ```json
 {"catalog": "hive", "tables": [
@@ -307,12 +322,13 @@ le catalogue lit. Une liste vide porte un `hint`.
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
-| `table` | chaîne | obligatoire | le nom Trino, `catalogue.schéma.table`, le même nom complet qu'utilise akko-mcp-trino ; ou le nom seul de la table, avec `catalog` et `schema` |
-| `catalog` | chaîne | `""` | le catalogue Trino, avec `schema` et un `table` seul |
-| `schema` | chaîne | `""` | le schéma, avec `catalog` et un `table` seul |
+| `table` | chaîne | obligatoire | `schéma.table`, ou le nom Trino, `catalogue.schéma.table`, le même nom complet qu'utilise akko-mcp-trino ; ou le nom seul de la table, avec `schema` |
+| `catalog` | chaîne | `""` | le catalogue Trino ; nécessaire seulement quand `ATLAS_CLUSTERS` associe plusieurs clusters |
+| `schema` | chaîne | `""` | le schéma d'un `table` seul |
 | `column_offset` | entier | `0` | la première colonne à répondre, pour une table plus large qu'une réponse |
 
 ```json
+{"name": "describe_catalog_table", "arguments": {"table": "finance.payments"}}
 {"name": "describe_catalog_table", "arguments": {"table": "hive.finance.payments"}}
 {"name": "describe_catalog_table", "arguments": {"catalog": "hive", "schema": "finance", "table": "payments"}}
 ```
@@ -321,7 +337,7 @@ Le nom est mis en minuscules, comme Trino et Hive le stockent. Le catalogue est 
 `ATLAS_CLUSTERS`, et la table lue comme `schéma.table@cluster` sous chaque type
 d'`ATLAS_TABLE_TYPES` tour à tour (`hive_table`, puis `iceberg_table`). Avec
 `ATLAS_CLUSTERS={"hive": "primary"}`, `hive.finance.payments` est lue comme `finance.payments@primary`. Un
-catalogue qui n'est pas associé répond `invalid_argument`, en conseillant `get_entity_by_name`.
+catalogue qui n'est pas associé répond `invalid_argument`, avec les noms de ceux qui le sont.
 
 La réponse est celle de `get_entity`, plus `columns`, dans leur ordre, les clés de partition en
 dernier, `MCP_MAX_RELATIONS` à la fois : au-delà, ou au-delà de ce que tient
@@ -352,8 +368,8 @@ akko-mcp-trino sans deviner. Une colonne qui n'est pas `ACTIVE` est omise.
 
 | Argument | Type | Défaut | Sens |
 |---|---|---|---|
-| `tables` | liste de chaînes | obligatoire | les tables, sous la forme `catalogue.schéma.table` ; ou des noms seuls, avec `catalog` et `schema` ; 100 au plus |
-| `catalog` | chaîne | `""` | le catalogue Trino des noms seuls |
+| `tables` | liste de chaînes | obligatoire | les tables, sous la forme `schéma.table` ou `catalogue.schéma.table` ; ou des noms seuls, avec `schema` ; 100 au plus |
+| `catalog` | chaîne | `""` | leur catalogue Trino ; nécessaire seulement quand `ATLAS_CLUSTERS` associe plusieurs clusters |
 | `schema` | chaîne | `""` | le schéma des noms seuls |
 
 ```json
@@ -362,6 +378,8 @@ akko-mcp-trino sans deviner. Une colonne qui n'est pas `ACTIVE` est omise.
 
 La réponse liste `tables`, dans l'ordre demandé, chacune comme `list_catalog_tables` la répond,
 plus ses `columns` dans leur position (`name`, `type`, `description`, `classifications`, `terms`).
+Son `name` est un nom que Trino peut interroger : avec `ATLAS_CATALOG_TABLE_TYPES`, une table Iceberg
+demandée sous le catalogue Hive est répondue sous le catalogue Iceberg.
 Un appel lit 20 tables et 500 colonnes au plus : `tables_left` nomme les autres, à demander dans
 l'appel suivant. `not_found` nomme les tables qu'Atlas n'a pas, ou qu'il cache. Une table de plus
 de 500 colonnes vient sans elles, comptées dans `columns_cut` : `describe_catalog_table` la lit

@@ -93,14 +93,14 @@ def test_the_table_type_that_matched_is_tried_first_next_time():
 
 
 def test_a_table_may_be_named_by_catalog_schema_and_table():
-    """catalog and schema with the bare name: as the dotted name; one without the other is
-    refused."""
+    """catalog and schema with the bare name: as the dotted name; a bare name without its schema
+    is refused."""
     mcp, _, fake, _ = atlas_tools()
     out = run(mcp, "describe_catalog_table", table="orders", catalog="hive", schema="sales")
     assert out["guid"] == TABLE_GUID
     assert dict(fake.last().url.params) == {"attr:qualifiedName": "sales.orders@cm"}
     out = run(mcp, "describe_catalog_table", table="orders", catalog="hive")
-    assert out["kind"] == "invalid_argument" and "together" in out["error"]
+    assert out["kind"] == "invalid_argument" and "give the schema" in out["error"]
 
 
 def test_the_columns_of_a_wide_table_come_by_pages():
