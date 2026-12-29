@@ -11,7 +11,7 @@ from akko_mcp_atlas.atlas.errors import AtlasUnavailable
 from akko_mcp_atlas.shaping import Shaper
 from akko_mcp_atlas.text import NAME_CHARS, QUALIFIED_NAME_CHARS, clean_name
 from akko_mcp_atlas.tooling import bounded, size
-from tests.atlas_double import TABLE_GUID, FakeAtlas, header, table_entity
+from tests.atlas_double import TABLE_GUID, FakeAtlas, header, selected, table_entity
 from tests.test_tools import run
 from tests.tool_doubles import atlas_tools
 
@@ -137,7 +137,7 @@ def test_a_short_page_has_no_next_offset():
 
 
 def _select(rows):
-    return {"/v2/search/dsl": {"attributes": {"name": ["name", "description"], "values": rows}}}
+    return {"/v2/search/dsl": selected(["name", "description"], rows)}
 
 
 def test_a_select_counts_and_pages_its_rows():
@@ -153,7 +153,7 @@ def test_a_select_cleans_its_names_and_cells():
     """Hidden characters are removed from column names and cells; a long cell is cut and
     named in cut by its column; a mapping cell is left out as null."""
     rows = [["a" + HIDDEN, "x" * 50], [{"nested": 1}, 5]]
-    doc = {"attributes": {"name": ["na" + HIDDEN + "me", "description"], "values": rows}}
+    doc = selected(["na" + HIDDEN + "me", "description"], rows)
     mcp, _, _, _ = atlas_tools(FakeAtlas({"/v2/search/dsl": doc}), text_chars=10)
     out = run(mcp, "search_dsl", query="hive_table select name, description", limit=5)
     assert out["columns"] == ["name", "description"]
@@ -164,7 +164,7 @@ def test_a_select_cleans_its_names_and_cells():
 
 def test_a_select_row_longer_than_its_columns_names_the_cell_by_position():
     """A cell past the named columns is named in cut by its position."""
-    doc = {"attributes": {"name": ["n"], "values": [["a", "y" * 50]]}}
+    doc = selected(["n"], [["a", "y" * 50]])
     mcp, _, _, _ = atlas_tools(FakeAtlas({"/v2/search/dsl": doc}), text_chars=10)
     out = run(mcp, "search_dsl", query="hive_table select name", limit=5)
     assert out["rows"] == [["a", "y" * 10]] and out["cut"] == ["rows.1"]

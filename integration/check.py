@@ -483,9 +483,9 @@ def check_service() -> None:
         got["instructions"],
     )
     check(
-        "describe_catalog_table: a catalog mapped to no cluster is refused, naming the setting",
+        "describe_catalog_table: a catalog mapped to no cluster is refused, naming those there are",
         got["unmapped"].get("kind") == "invalid_argument"
-        and "ATLAS_CLUSTERS" in got["unmapped"].get("error", ""),
+        and "it has: lake" in got["unmapped"].get("error", ""),
         got["unmapped"],
     )
     check(
